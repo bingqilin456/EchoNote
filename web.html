@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>知返 EchoNote · 用户端原型</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2328; }
+  #app { max-width: 860px; margin: 0 auto; padding: 16px; }
+  header h1 { font-size: 20px; margin: 0 0 6px; }
+  header .sub { color: #6a737d; font-size: 13px; margin-bottom: 12px; }
+  nav { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #6a737d; margin-bottom: 16px; }
+  nav span.active { color: #0969da; font-weight: 600; }
+  nav span.done { color: #1f883d; }
+  .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  h3 { font-size: 15px; margin: 16px 0 8px; }
+  h4 { font-size: 14px; margin: 12px 0 6px; }
+  p { margin: 6px 0; line-height: 1.6; }
+  .muted { color: #6a737d; font-size: 13px; }
+  .error { color: #cf222e; font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+  button { padding: 6px 12px; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+  button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
+  button.danger { color: #cf222e; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  textarea { width: 100%; padding: 8px; border: 1px solid #d0d7de; border-radius: 6px; font: inherit; resize: vertical; }
+  .candidate-list { list-style: none; padding: 0; margin: 8px 0; }
+  .candidate-list li { border-top: 1px solid #eee; padding: 12px 0; }
+  .candidate-list li.rejected { opacity: .45; }
+  .candidate-list label { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; cursor: pointer; }
+  .meta { display: flex; gap: 6px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+  .badge { font-size: 12px; padding: 1px 7px; border-radius: 999px; color: #fff; white-space: nowrap; }
+  .badge.green { background: #1f883d; } .badge.amber { background: #bf8700; }
+  .badge.red { background: #cf222e; } .badge.blue { background: #0969da; }
+  .badge.gray { background: #6e7781; }
+  .evidence { border-left: 3px solid #d0d7de; margin: 8px 0; padding: 6px 12px; background: #f6f8fa; border-radius: 0 6px 6px 0; }
+  .evidence p { margin: 2px 0; }
+  .evidence footer { font-size: 12px; color: #6a737d; }
+  .stem { font-size: 16px; font-weight: 500; margin: 8px 0; }
+  .hint { color: #9a6700; font-size: 13px; }
+  .question { border: 1px solid #eee; border-radius: 8px; padding: 16px; }
+  .grade { margin-top: 12px; border-top: 1px dashed #ddd; padding-top: 10px; }
+  .counts { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0; font-size: 13px; }
+  .review-list { list-style: none; padding: 0; margin: 0; }
+  .review-list li { border-top: 1px solid #eee; padding: 10px 0; }
+  .state { font-size: 13px; }
+  .state.gray { color: #6a737d; } .state.red { color: #cf222e; }
+  .state.amber { color: #bf8700; } .state.green { color: #1f883d; }
+  .tag { font-size: 12px; background: #eef1f4; padding: 1px 8px; border-radius: 4px; color: #444; }
+  .stepbar { font-size: 12px; color: #6a737d; margin-bottom: 8px; }
+  @media (max-width: 390px) {
+    #app { padding: 8px; }
+    nav { gap: 6px; font-size: 12px; }
+    .card { padding: 14px; }
+    button { padding: 6px 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ========== 状态 ========== */
+const state = {
+  step: 'import',          // import | confirm | practice | review
+  docId: null,
+  docName: '',
+  candidates: [],
+  locked: null,
+  questions: [],
+  currentQ: 0,
+  grades: {},              // questionId -> GradeResult
+  hints: {},               // questionId -> hint text
+  drafts: {},              // questionId -> 用户输入草稿
+  usedHint: {},            // questionId -> bool
+  sessionId: '',
+  review: null,
+  importError: '',
+  lockError: '',
+};
+
+/* ========== Mock 数据（接后端时替换这些函数） ========== */
+const MOCK_CANDIDATES = [
+  {
+    id: 'c1', kind: 'proposition',
+    label: '互斥是产生死锁的必要条件之一',
+    evidence: {
+      unitId: 'u01',
+      quote: '互斥是产生死锁的必要条件之一。',
+      charSpan: [0, 15],
+      sourceLocator: { heading: '死锁的四个必要条件', paragraph: 1 },
+      docVersion: 'doc-v1',
+    },
+    evidenceType: 'explicit', reviewStatus: 'candidate', selected: false,
+  },
+  {
+    id: 'c2', kind: 'proposition',
+    label: '只满足互斥不一定发生死锁，还需其他三个条件同时成立',
+    evidence: {
+      unitId: 'u01',
+      quote: '仅有互斥并不能保证死锁发生，还需请求与保持、不可剥夺、循环等待。',
+      charSpan: [16, 52],
+      sourceLocator: { heading: '死锁的四个必要条件', paragraph: 1 },
+      docVersion: 'doc-v1',
+    },
+    evidenceType: 'explicit', reviewStatus: 'candidate', selected: false,
+  },
+  {
+    id: 'c3', kind: 'proposition',
+    label: '死锁与饥饿的等待性质不同：前者永久阻塞，后者可能无限期等待',
+    evidence: {
+      unitId: 'u07',
+      quote: '死锁进程永久阻塞，饥饿进程可能无限期等待但并非永久阻塞。',
+      charSpan: [0, 30],
+      sourceLocator: { page: 12 },
+      docVersion: 'doc-v1',
+    },
+    evidenceType: 'inferred', reviewStatus: 'candidate', selected: false,
+  },
+];
+
+const MOCK_QUESTIONS = [
+  {
+    questionId: 'q1', objectiveId: 'c1', type: 'boundary',
+    stem: '满足互斥是否就一定会发生死锁？请说明条件关系。',
+    hintAvailable: true,
+  },
+  {
+    questionId: 'q2', objectiveId: 'c2', type: 'cause',
+    stem: '为什么仅有互斥不足以产生死锁？请解释因果链。',
+    hintAvailable: true,
+  },
+  {
+    questionId: 'q3', objectiveId: 'c3', type: 'contrast',
+    stem: '死锁与饥饿在等待性质上有什么关键区别？',
+    hintAvailable: true,
+  },
+];
+
+const MOCK_HINTS = {
+  q1: '想想“必要条件”和“充分条件”的区别。',
+  q2: '除了互斥，还需要哪些条件同时成立？',
+  q3: '比较“永久阻塞”和“可能无限期等待”。',
+};
+
+function mockImport() {
+  return {
+    docId: 'doc-1',
+    docName: '操作系统-死锁笔记.md',
+    unitCount: 18,
+    extractionQuality: 'ok',
+  };
+}
+
+function mockGrade(questionId, payload) {
+  if (payload.skipped) {
+    return {
+      answerId: 'a-' + questionId,
+      questionId,
+      graphVersion: 'graph-v1',
+      verdict: 'unanswerable',
+      reason: '用户跳过，不计为答错。',
+      citations: [],
+      supportStatus: 'uncertain',
+    };
+  }
+  const q = MOCK_QUESTIONS.find(x => x.questionId === questionId);
+  const text = payload.text || '';
+  const good = text.includes('不一定') || text.includes('必要') || text.includes('充分');
+  return {
+    answerId: 'a-' + questionId,
+    questionId,
+    propositionId: q.objectiveId,
+    graphVersion: 'graph-v1',
+    verdict: good ? 'correct' : 'partially_correct',
+    reason: good
+      ? '回答正确区分了必要条件和充分条件。'
+      : '回答提到了相关内容，但未说明它只是必要条件之一。',
+    errorPoint: good ? undefined : '把必要条件当成了充分条件',
+    correctDirection: good ? undefined : '说明该条件本身不足以保证结果发生。',
+    citations: [{
+      unitId: 'u01',
+      quote: '互斥是产生死锁的必要条件之一。',
+      charSpan: [0, 15],
+      sourceLocator: { heading: '死锁的四个必要条件', paragraph: 1 },
+      docVersion: 'doc-v1',
+    }],
+    supportStatus: 'supported',
+    referencePoints: ['互斥是必要条件之一', '还需请求与保持、不可剥夺、循环等待'],
+  };
+}
+
+function mockReview() {
+  const grades = Object.values(state.grades);
+  const counts = { correct: 0, partially_correct: 0, incorrect: 0, unanswerable: 0, skipped: 0 };
+  grades.forEach(g => {
+    if (g.verdict === 'unanswerable') counts.unanswerable++;
+    else counts[g.verdict]++;
+  });
+  const stateMap = {
+    q1: grades.find(g => g.questionId === 'q1'),
+    q2: grades.find(g => g.questionId === 'q2'),
+    q3: grades.find(g => g.questionId === 'q3'),
+  };
+  function toState(g) {
+    if (!g) return 'objective_unfilled';
+    if (g.verdict === 'correct') return 'filled_correct';
+    if (g.verdict === 'partially_correct') return 'filled_partial';
+    if (g.verdict === 'incorrect') return 'filled_incorrect';
+    if (g.verdict === 'unanswerable') return 'objective_unfilled';
+    return 'support_uncertain';
+  }
+  return {
+    sessionId: state.sessionId,
+    graphVersion: 'graph-v1',
+    totalObjectives: 3,
+    coveredObjectives: 3,
+    counts,
+    items: [
+      { objectiveId: 'c1', label: '互斥是产生死锁的必要条件之一', state: toState(stateMap.q1) },
+      { objectiveId: 'c2', label: '只满足互斥不一定发生死锁', state: toState(stateMap.q2) },
+      { objectiveId: 'c3', label: '死锁与饥饿的等待性质区别', state: toState(stateMap.q3) },
+    ],
+  };
+}
+
+/* ========== 工具 ========== */
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function badge(kind, value) {
+  const color = {
+    explicit: 'green', inferred: 'amber', guessed: 'gray',
+    candidate: 'amber', validated: 'blue', approved: 'green', rejected: 'gray',
+    correct: 'green', partially_correct: 'amber', incorrect: 'red',
+    unanswerable: 'gray', supported: 'green', unsupported: 'red', uncertain: 'gray',
+  }[value] || 'gray';
+  return `<span class="badge ${color}" title="${esc(kind)}: ${esc(value)}">${esc(value)}</span>`;
+}
+
+function evidenceHtml(ev) {
+  if (!ev) return '';
+  const loc = ev.sourceLocator || {};
+  const where = loc.page ? `第 ${loc.page} 页` : (loc.heading || '原文');
+  return `<blockquote class="evidence">
+    <p>“${esc(ev.quote)}”</p>
+    <footer>${esc(where)} · ${esc(ev.unitId)} · span [${ev.charSpan[0]}, ${ev.charSpan[1]}) · ${esc(ev.docVersion)}</footer>
+  </blockquote>`;
+}
+
+function stepLabel(s) {
+  return { import: '1. 导入', confirm: '2. 确认重点', practice: '3. 练习', review: '4. 复盘' }[s];
+}
+
+const STEPS = ['import', 'confirm', 'practice', 'review'];
+function navHtml() {
+  const idx = STEPS.indexOf(state.step);
+  return `<nav>${STEPS.map((s, i) =>
+    `<span class="${i === idx ? 'active' : (i < idx ? 'done' : '')}">${stepLabel(s)}</span>`
+  ).join('')}</nav>`;
+}
+
+/* ========== 页面：导入 ========== */
+function renderImport() {
+  return `<section class="card">
+    <h2>1. 导入复习材料</h2>
+    <p class="muted">优先 Markdown，其次文本型 PDF。识别不可靠时不会生成空练习。</p>
+    <div class="row">
+      <input type="file" id="fileInput" accept=".md,.markdown,.pdf,.txt" />
+      <button class="primary" data-action="import-mock">使用示例材料（演示）</button>
+    </div>
+    ${state.importError ? `<p class="error">${esc(state.importError)}</p>` : ''}
+    <p class="muted">提示：真实产品这里调用甲后端的 <code>POST /documents/import</code>；原型用示例材料代替。</p>
+  </section>`;
+}
+
+/* ========== 页面：确认 ========== */
+function renderConfirm() {
+  const items = state.candidates;
+  return `<section class="card">
+    <h2>2. 确认本次复习重点</h2>
+    <p class="muted">AI 给的是候选；只有你确认且校验通过的内容，才会进入出题和判答。</p>
+    <p class="stepbar">材料：${esc(state.docName)} · 共 ${items.length} 条候选</p>
+    <ul class="candidate-list">
+      ${items.map(c => `
+        <li class="${c.reviewStatus === 'rejected' ? 'rejected' : ''}">
+          <label>
+            <input type="checkbox" data-action="toggle-candidate" data-id="${c.id}"
+              ${c.selected ? 'checked' : ''} ${c.reviewStatus === 'rejected' ? 'disabled' : ''} />
+            <span>${esc(c.label)}</span>
+          </label>
+          <div class="meta">
+            ${badge('evidence', c.evidenceType)}
+            ${badge('review', c.reviewStatus)}
+            ${c.reviewStatus !== 'rejected'
+              ? `<button class="danger" data-action="reject-candidate" data-id="${c.id}">停用</button>`
+              : ''}
+          </div>
+          ${evidenceHtml(c.evidence)}
+        </li>
+      `).join('')}
+    </ul>
+    ${state.lockError ? `<p class="error">${esc(state.lockError)}</p>` : ''}
+    <div class="row">
+      <button class="primary" data-action="lock">锁定目标并生成练习</button>
+    </div>
+    <p class="muted">停用或未勾选的内容不会进入出题；inferred / guessed 仅作线索，不作为判答依据。</p>
+  </section>`;
+}
+
+/* ========== 页面：练习 ========== */
+function renderPractice() {
+  const qs = state.questions;
+  const i = state.currentQ;
+  const q = qs[i];
+  if (!q) return `<section class="card">本批次没有可生成的题目，请回看缺口。</section>`;
+  const g = state.grades[q.questionId];
+  const hint = state.hints[q.questionId];
+  const draft = state.drafts[q.questionId] || '';
+  const allDone = qs.every(x => state.grades[x.questionId]);
+
+  let body = '';
+  if (!g) {
+    body = `
+      <textarea id="answerBox" rows="4" placeholder="先自己作答，提交后才显示参考要点"
+        data-qid="${q.questionId}">${esc(draft)}</textarea>
+      <div class="row">
+        ${q.hintAvailable ? `<button data-action="hint" data-id="${q.questionId}">给点方向</button>` : ''}
+        <button data-action="skip" data-id="${q.questionId}">跳过</button>
+        <button class="primary" data-action="submit" data-id="${q.questionId}">提交回答</button>
+      </div>
+      ${hint ? `<p class="hint">方向提示：${esc(hint)}</p>` : ''}
+    `;
+  } else {
+    body = `<div class="grade">
+      <div class="row">${badge('verdict', g.verdict)} ${badge('support', g.supportStatus)}</div>
+      <p><strong>理由：</strong>${esc(g.reason)}</p>
+      ${g.errorPoint ? `<p><strong>错误点：</strong>${esc(g.errorPoint)}</p>` : ''}
+      ${g.correctDirection ? `<p><strong>修正方向：</strong>${esc(g.correctDirection)}</p>` : ''}
+      <h4>原文证据</h4>
+      ${g.citations && g.citations.length
+        ? g.citations.map(evidenceHtml).join('')
+        : `<p class="muted">材料不足，未附引用。</p>`}
+      ${g.referencePoints ? `<h4>参考要点</h4><ul>${g.referencePoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+      ${g.verdict === 'unanswerable' ? `<p class="muted">无法判定不等同于答错，不计入错误。</p>` : ''}
+    </div>`;
+  }
+
+  return `<section class="card">
+    <h2>3. 主动回忆练习</h2>
+    <p class="muted">必检目标 ${state.locked ? state.locked.objectiveIds.length : 0} 个 · 第 ${i + 1}/${qs.length} 题 · 参考答案提交后才显示</p>
+    <div class="question">
+      <div class="row">
+        <span class="tag">${esc(q.type)}</span>
+        <span class="muted">目标：${esc(q.objectiveId)}</span>
+      </div>
+      <p class="stem">${esc(q.stem)}</p>
+      ${body}
+    </div>
+    <div class="row">
+      <button data-action="prev" ${i === 0 ? 'disabled' : ''}>上一题</button>
+      <button data-action="next" ${i >= qs.length - 1 ? 'disabled' : ''}>下一题</button>
+      <button class="primary" data-action="finish" ${allDone ? '' : 'disabled'}>完成本批次，查看复盘</button>
+    </div>
+  </section>`;
+}
+
+/* ========== 页面：复盘 ========== */
+const STATE_LABEL = {
+  filled_correct: '本次正确',
+  filled_partial: '部分正确',
+  filled_incorrect: '本次错误',
+  objective_unfilled: '跳过/未完成，待复习（不等于答错）',
+  objective_not_generated: '未生成有效练习，计入覆盖缺口',
+  evidence_absent: '材料不足，无法判定',
+  citation_invalid: '引用无效，已拦截',
+  support_uncertain: '证据不确定，无法判定',
+};
+const STATE_COLOR = {
+  filled_correct: 'green', filled_partial: 'amber', filled_incorrect: 'red',
+  objective_unfilled: 'gray', objective_not_generated: 'gray',
+  evidence_absent: 'gray', citation_invalid: 'gray', support_uncertain: 'gray',
+};
+
+function renderReview() {
+  const r = state.review;
+  if (!r) return `<section class="card">暂无复盘数据。</section>`;
+  return `<section class="card">
+    <h2>4. 本次复盘</h2>
+    <p class="muted">覆盖 ${r.coveredObjectives}/${r.totalObjectives} 个必检目标 · 图谱版本 ${esc(r.graphVersion)}</p>
+    <div class="counts">
+      ${Object.entries(r.counts).map(([k, v]) => `${badge('verdict', k)} ${v}`).join('')}
+    </div>
+    <h3>待复习与缺口</h3>
+    <ul class="review-list">
+      ${r.items.map(item => `
+        <li>
+          <div class="row">
+            <strong>${esc(item.label)}</strong>
+            <span class="state ${STATE_COLOR[item.state] || 'gray'}">${esc(STATE_LABEL[item.state] || item.state)}</span>
+          </div>
+        </li>
+      `).join('')}
+    </ul>
+    <p class="muted">灰色表示材料不足或无法判定，不代表能力不足；跳过是待复习，不是答错。本期不提供长期掌握度估计和自动间隔复习。</p>
+    <div class="row">
+      <button class="primary" data-action="restart">重新导入材料</button>
+    </div>
+  </section>`;
+}
+
+/* ========== 主渲染 ========== */
+function render() {
+  const page = {
+    import: renderImport,
+    confirm: renderConfirm,
+    practice: renderPractice,
+    review: renderReview,
+  }[state.step]();
+  document.getElementById('app').innerHTML = `
+    <header>
+      <h1>知返 EchoNote</h1>
+      <div class="sub">把材料变成带出处的练习，发现自己的理解偏差 · 课程项目原型</div>
+    </header>
+    ${navHtml()}
+    ${page}
+  `;
+  bind();
+}
+
+/* ========== 事件 ========== */
+function bind() {
+  // 文件导入
+  const fi = document.getElementById('fileInput');
+  if (fi) {
+    fi.addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      if (!/\.(md|markdown|pdf|txt)$/i.test(f.name)) {
+        state.importError = '请选择 Markdown、文本型 PDF 或 txt 文件。';
+        render();
+        return;
+      }
+      doImport(f.name);
+    });
+  }
+
+  // 作答输入：只存草稿，不重绘，避免丢焦点
+  const box = document.getElementById('answerBox');
+  if (box) {
+    box.addEventListener('input', e => {
+      state.drafts[e.target.dataset.qid] = e.target.value;
+    });
+  }
+
+  // 事件委托
+  document.getElementById('app').addEventListener('click', onClick);
+}
+
+function onClick(e) {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const id = btn.dataset.id;
+
+  if (action === 'import-mock') {
+    doImport('操作系统-死锁笔记.md');
+    return;
+  }
+  if (action === 'toggle-candidate') {
+    const c = state.candidates.find(x => x.id === id);
+    if (c && c.reviewStatus !== 'rejected') c.selected = !c.selected;
+    render();
+    return;
+  }
+  if (action === 'reject-candidate') {
+    const c = state.candidates.find(x => x.id === id);
+    if (c) { c.reviewStatus = 'rejected'; c.selected = false; }
+    render();
+    return;
+  }
+  if (action === 'lock') {
+    const ids = state.candidates
+      .filter(x => x.selected && x.reviewStatus !== 'rejected')
+      .map(x => x.id);
+    if (!ids.length) {
+      state.lockError = '至少确认一个本次必检目标。';
+      render();
+      return;
+    }
+    state.lockError = '';
+    state.locked = {
+      graphVersion: 'graph-v1',
+      objectiveIds: ids,
+      denominator: ids.length,
+      batches: [ids],
+      unfilledObjectiveIds: [],
+    };
+    // 只出已确认目标对应的题（mock 里按 objectiveId 过滤）
+    state.questions = MOCK_QUESTIONS.filter(q => ids.includes(q.objectiveId));
+    state.currentQ = 0;
+    state.sessionId = 's-' + Date.now();
+    state.step = 'practice';
+    render();
+    return;
+  }
+  if (action === 'hint') {
+    state.hints[id] = MOCK_HINTS[id] || '回顾原文中该概念的条件和范围。';
+    state.usedHint[id] = true;
+    render();
+    return;
+  }
+  if (action === 'submit' || action === 'skip') {
+    const qid = id;
+    const text = state.drafts[qid] || '';
+    if (action === 'submit' && !text.trim()) {
+      alert('先写点内容，或点“跳过”。');
+      return;
+    }
+    const g = mockGrade(qid, {
+      text,
+      usedHint: !!state.usedHint[qid],
+      skipped: action === 'skip',
+    });
+    state.grades[qid] = g;
+    render();
+    return;
+  }
+  if (action === 'prev') { state.currentQ = Math.max(0, state.currentQ - 1); render(); return; }
+  if (action === 'next') { state.currentQ = Math.min(state.questions.length - 1, state.currentQ + 1); render(); return; }
+  if (action === 'finish') {
+    state.review = mockReview();
+    state.step = 'review';
+    render();
+    return;
+  }
+  if (action === 'restart') {
+    Object.assign(state, {
+      step: 'import', docId: null, docName: '', candidates: [], locked: null,
+      questions: [], currentQ: 0, grades: {}, hints: {}, drafts: {}, usedHint: {},
+      sessionId: '', review: null, importError: '', lockError: '',
+    });
+    render();
+    return;
+  }
+}
+
+function doImport(name) {
+  const r = mockImport();
+  state.docId = r.docId;
+  state.docName = name || r.docName;
+  // 每次导入重置候选（mock）
+  state.candidates = MOCK_CANDIDATES.map(c => ({ ...c, selected: false, reviewStatus: 'candidate' }));
+  state.importError = '';
+  state.step = 'confirm';
+  render();
+}
+
+/* ========== 启动 ========== */
+render();
+</script>
+</body>
+</html>
