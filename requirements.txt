@@ -1,0 +1,20 @@
+# 知返 EchoNote · 后端依赖
+#
+# 本文件是「声明」，不是「锁定」——写范围和用途，不写死具体版本。
+# 安装： pip install -r requirements.txt
+#
+# 规矩（借自 TaxPearls 的 requirements.txt / requirements.lock 分工）：
+#   - 依赖超过 5 个、或出现我们没直接声明的传递依赖时，再引入 requirements.lock
+#     做完整闭包锁定，容器/部署只吃 lock、不吃本文件。
+#   - 现在只有 1 个直接依赖、0 个传递依赖，单独搞个 lock 是给三个人添麻烦，
+#     所以暂不引入；触发条件到了再补，别提前上仪式。
+#
+# ⚠️ PDF 解析锁在 1.26.x，不是 2.x：
+#   2.x（如 2.2）会连带安装 onnxruntime / pymupdf-layout / pymupdf4llm / networkx
+#   等 9 个包，实测 156 MB+；我们只用 open() / page_count / page.get_text('blocks')
+#   三个 API，1.26.x 零依赖、wheel 17.6 MB，功能完全够。
+#   将来真要做多栏解析、表格识别（计划书 §0.1 列为后续扩展），再单独评估 2.x，
+#   并且按功能另立一个 requirements-*.txt，不要混进主依赖。
+#
+# 输入解析（唯一第三方依赖）
+pymupdf>=1.26,<1.27

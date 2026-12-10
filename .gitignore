@@ -1,6 +1,7 @@
 # Local tooling & review artifacts
 .codegraph/
 .impeccable/
+.workbuddy/
 .DS_Store
 Thumbs.db
 
@@ -12,6 +13,7 @@ venv/
 *.db
 *.sqlite
 *.sqlite3
+.tmp/
 .env
 .env.local
 
