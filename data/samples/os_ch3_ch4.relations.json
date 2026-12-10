@@ -1,0 +1,86 @@
+{
+  "_说明": "候选关系夹具：来源为小组已复核的原型图谱（8 条）+ 1 条故意放进去的反例，用于验证『引文找不到就拒收』这条闸门。模型接入后，把模型输出的 JSON 按同样格式灌进来即可，格式与 server/candidates.py 对齐。",
+  "relations": [
+    {
+      "rel_type": "CONTRASTS_WITH",
+      "src": "进程",
+      "dst": "线程",
+      "evidence_type": "explicit",
+      "unit_hint": "进程与线程",
+      "quote": "进程是操作系统进行资源分配和保护的基本单位，拥有独立的地址空间与文件描述符表；线程是处理器调度的基本单位",
+      "note": "原型 r01"
+    },
+    {
+      "rel_type": "PART_OF",
+      "src": "线程",
+      "dst": "进程",
+      "evidence_type": "explicit",
+      "unit_hint": "进程与线程",
+      "quote": "同一进程内的多个线程共享该进程的地址空间与打开文件",
+      "note": "原型 r02 · 归属"
+    },
+    {
+      "rel_type": "CAUSES",
+      "src": "信号量",
+      "dst": "死锁",
+      "evidence_type": "explicit",
+      "unit_hint": "生产者-消费者",
+      "quote": "如果颠倒顺序先获取 mutex 再申请 empty，当缓冲区已满时生产者持锁阻塞，消费者因无法获取 mutex 而永远无法取出数据，从而导致死锁。",
+      "note": "原型 r03 · 因果"
+    },
+    {
+      "rel_type": "CONTRASTS_WITH",
+      "src": "死锁",
+      "dst": "饥饿",
+      "evidence_type": "explicit",
+      "unit_hint": "死锁与饥饿",
+      "quote": "死锁与饥饿都表现为进程长期无法推进，但成因不同",
+      "note": "原型 r04 · 对比"
+    },
+    {
+      "rel_type": "CONTRASTS_WITH",
+      "src": "死锁预防",
+      "dst": "死锁避免",
+      "evidence_type": "explicit",
+      "unit_hint": "适用代价对比",
+      "quote": "与死锁预防相比，死锁避免允许系统保留更多并发度而不必静态禁止占有并等待",
+      "note": "原型 r05 · 对比"
+    },
+    {
+      "rel_type": "CAUSES",
+      "src": "互斥",
+      "dst": "死锁",
+      "evidence_type": "explicit",
+      "unit_hint": "死锁的必要条件",
+      "quote": "互斥是产生死锁的必要条件之一。",
+      "note": "原型 r06 · 必要条件"
+    },
+    {
+      "rel_type": "PART_OF",
+      "src": "互斥",
+      "dst": "临界区",
+      "evidence_type": "explicit",
+      "unit_hint": "临界资源与互斥",
+      "quote": "临界区机制必须满足互斥进入、空闲让进与有限等待三项要求。",
+      "note": "原型 r08 · 原则归属"
+    },
+    {
+      "rel_type": "CAUSES",
+      "src": "阻塞态",
+      "dst": "信号量",
+      "evidence_type": "inferred",
+      "unit_hint": "P/V 操作",
+      "quote": "当 S 小于 0 时，当前进程会被阻塞并加入该信号量的等待队列",
+      "note": "原型 r07 · 推断线索，不应进入可用集合"
+    },
+    {
+      "rel_type": "CAUSES",
+      "src": "死锁",
+      "dst": "饥饿",
+      "evidence_type": "explicit",
+      "unit_hint": "死锁与饥饿",
+      "quote": "死锁会直接转化为饥饿现象，这一点材料中没有写。",
+      "note": "反例：引文在材料里不存在，应被拒收"
+    }
+  ]
+}
