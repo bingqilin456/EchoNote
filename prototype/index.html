@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>知返 EchoNote — 课程笔记复习与查漏助手</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="drawer-backdrop" id="drawerBackdrop" aria-hidden="true"></div>
+
+  <div class="app-shell source-collapsed" id="appShell">
+    <!-- Left Prussian Navy Navigation Rail -->
+    <aside class="rail" id="navRail" aria-label="主导航">
+      <div class="rail-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14 4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+            <circle cx="15" cy="14.5" r="1.5" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">知返 EchoNote</div>
+          <div class="brand-sub">课程笔记查漏复习</div>
+        </div>
+      </div>
+
+      <div class="rail-chapter">
+        <div class="rail-chapter-title">操作系统 · 第 3–4 章</div>
+        <div class="rail-chapter-meta">
+          <span>进程、同步与死锁</span>
+          <span class="mono defense-only" id="railGraphVer">g-v1.3</span>
+        </div>
+      </div>
+
+      <nav class="rail-nav" role="tablist" aria-orientation="vertical">
+        <button class="nav-item active" data-view="practice" role="tab" aria-selected="true">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+          <span>开始自测</span>
+          <span class="nav-badge" id="navBadgePractice">0/6</span>
+        </button>
+
+        <button class="nav-item" data-view="confirm" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="6" cy="6" r="3" />
+            <circle cx="18" cy="6" r="3" />
+            <circle cx="12" cy="18" r="3" />
+            <path d="M8.5 7.5 11 15.5" />
+            <path d="M15.5 7.5 13 15.5" />
+          </svg>
+          <span>确认重点</span>
+          <span class="nav-badge" id="navBadgeConfirm">6 个</span>
+        </button>
+
+        <button class="nav-item" data-view="ingest" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+            <path d="M14 2v6h6" />
+            <path d="M8 13h8" />
+            <path d="M8 17h5" />
+          </svg>
+          <span>我的笔记</span>
+          <span class="nav-badge" id="navBadgeUnits">2 份</span>
+        </button>
+
+        <button class="nav-item" data-view="review" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 11l3 3L22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+          <span>薄弱复盘</span>
+          <span class="nav-badge" id="navBadgeReview">0</span>
+        </button>
+
+        <button class="nav-item" data-view="history" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span>历史记录</span>
+          <span class="nav-badge defense-only">评测</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <!-- Progressive Disclosure: Defense / Engineering View Switch -->
+        <button class="defense-switch-btn" id="toggleDefenseBtn" type="button" aria-pressed="false">
+          <span class="defense-switch-label">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20V10" />
+              <path d="M18 20V4" />
+              <path d="M6 20v-4" />
+            </svg>
+            <span>答辩 / 原理视图</span>
+          </span>
+          <span class="switch-pill" id="defensePillText">已关闭</span>
+        </button>
+
+        <!-- Runtime / Offline card only shown in Defense View -->
+        <div class="runtime-card defense-only">
+          <div class="runtime-row">
+            <div class="runtime-status">
+              <span class="status-dot" id="runtimeDot" aria-hidden="true"></span>
+              <span id="runtimeLabel">API 在线模式</span>
+            </div>
+            <button class="runtime-toggle" id="toggleOfflineBtn" type="button">模拟断网</button>
+          </div>
+          <p class="runtime-note" id="runtimeNote">原件、本地索引与历史保存在本机；判答与抽取会向模型接口发送必要片段与作答。</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <div class="workspace-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="打开导航菜单">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" x2="20" y1="6" y2="6" />
+              <line x1="4" x2="20" y1="12" y2="12" />
+              <line x1="4" x2="20" y1="18" y2="18" />
+            </svg>
+          </button>
+          <span class="page-title" id="topbarTitle">开始自测</span>
+        </div>
+
+        <div class="topbar-meta">
+          <span class="version-pill mono defense-only" id="topbarProvenance">sha256:8f4e2a · g-v1.3</span>
+          <button class="defense-top-chip" id="topbarDefenseBtn" type="button" aria-pressed="false">答辩视角：关</button>
+          <button class="source-toggle-btn" id="toggleSourceBtn" type="button" aria-expanded="false" aria-controls="sourcePane">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+            </svg>
+            <span>查看原笔记</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="offline-banner" id="offlineBanner" role="status">
+        <span>本地断网模式：已导入的原笔记、本地搜索与历史记录仍可正常使用；需要联网的模型批改与新抽取暂不可用。</span>
+        <button class="offline-banner-btn" id="restoreOnlineBtn" type="button">恢复在线</button>
+      </div>
+
+      <main class="main-stage" id="mainStage">
+        <!-- VIEW 1: ACTIVE RECALL SELF-TEST (DEFAULT CLEAN STUDENT VIEW) -->
+        <section class="view-section active" id="view-practice" aria-label="开始自测">
+          <div class="section-head">
+            <div>
+              <h1>不看笔记，测测自己真懂了没</h1>
+              <p class="section-desc">用自己的话写下理解，交卷后 AI 会对照你的笔记给出批注，并帮你直接定位原话出处。</p>
+            </div>
+            <div class="prop-btn-group">
+              <button class="btn btn-secondary btn-sm defense-only" id="simulateBatchGapBtn" type="button">演示超预算分批 (L03)</button>
+              <button class="btn btn-secondary btn-sm" id="resetSessionBtn" type="button">重新开始</button>
+            </div>
+          </div>
+
+          <div class="coverage-bar-sheet">
+            <div class="coverage-meta">
+              <div class="coverage-dual">
+                <div>
+                  <div class="metric-label">本轮进度</div>
+                  <div class="coverage-ratio" id="progressDisplay">已完成 0 / 6 题</div>
+                </div>
+                <span class="coverage-divider defense-only" aria-hidden="true"></span>
+                <div class="defense-only">
+                  <div class="metric-label">必检目标覆盖率（生成前冻结）</div>
+                  <div class="coverage-ratio" id="coverageDisplay" style="color:var(--primary);">6 / 6 (100%)</div>
+                </div>
+              </div>
+              <span class="chip chip-primary mono defense-only" id="batchChip">批次 1/1 · 冻结版本 g-v1.3</span>
+            </div>
+            <div class="question-stepper" id="questionStepper" role="navigation" aria-label="题目切换"></div>
+          </div>
+
+          <div id="staleGraphAlert" class="alert-inline alert-info" style="display:none; margin-bottom:14px;">
+            <div>
+              <strong>你刚才调整了复习重点：</strong>
+              是否按刚选好的重点重新出题？
+              <span class="mono defense-only">（当前冻结 <span id="staleOldVer">g-v1.3</span> → 最新 <span id="staleNewVer">g-v1.4</span>）</span>
+              <button class="btn btn-primary btn-sm" id="regenSessionBtn" type="button" style="margin-left:8px;">按最新重点重新出题</button>
+            </div>
+          </div>
+
+          <div id="batchGapAlert" class="alert-inline alert-warn" style="display:none; margin-bottom:14px;">
+            <div>
+              <strong>显式缺口保留（L03 · objective_not_generated）：</strong>
+              模拟单批上下文预算受限时，必检目标 <span class="mono">obj07</span> 移入第 2 批待补齐，未从分母删除，当前单批覆盖率 <span class="mono" id="batchGapRatioText">6/7 (85.7%)</span>。
+              <button class="btn btn-secondary btn-sm" id="clearBatchGapBtn" type="button" style="margin-left:8px;">切回完整会话</button>
+            </div>
+          </div>
+
+          <div class="sheet" id="practiceCard"></div>
+
+          <!-- Defense-only L06 / L09 Boundary Demo Panel -->
+          <div class="boundary-demo-sheet defense-only" id="boundaryDemoSheet">
+            <div class="sheet-head" style="margin-bottom:8px;">
+              <h2 class="sheet-title" style="font-size:0.92rem;">答辩专项演示：材料不足拒判 & 证据不支持拦截（L06 / L09）</h2>
+              <div class="prop-btn-group">
+                <button class="btn btn-secondary btn-sm" id="runL06DemoBtn" type="button">触发 L06 · 材料不足拒判</button>
+                <button class="btn btn-secondary btn-sm" id="runL09DemoBtn" type="button">触发 L09 · 闸门④拦截</button>
+              </div>
+            </div>
+            <p class="unit-locator">用于向评委演示“笔记里没写就不瞎编答案（灰色）”以及“引用真实但极性矛盾时拦截确定性判定”。</p>
+            <div id="boundaryDemoOutput"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: CONFIRM KEY POINTS & CONCEPT MAP -->
+        <section class="view-section" id="view-confirm" aria-label="确认重点">
+          <div class="section-head">
+            <div>
+              <h1>挑选今天要自测的重点</h1>
+              <p class="section-desc">AI 已从你的《操作系统》笔记里整理出核心考点。勾选想复习的重点，点任意一条都可以直接跳回原笔记核对。</p>
+            </div>
+            <button class="btn btn-primary btn-sm" id="jumpPracticeFromConfirm" type="button">按选中重点开始自测</button>
+          </div>
+
+          <div class="metrics-strip defense-only" id="confirmMetrics"></div>
+
+          <div class="sheet">
+            <div class="tab-bar" role="tablist">
+              <button class="tab-btn active" data-confirm-tab="propositions" role="tab" aria-selected="true">重点清单 (<span id="tabCountProps">7</span>)</button>
+              <button class="tab-btn" data-confirm-tab="graph" role="tab" aria-selected="false">知识关系图</button>
+              <button class="tab-btn defense-only" data-confirm-tab="disambig" role="tab" aria-selected="false">同名消歧审核 (<span id="tabCountDisambig">2</span>)</button>
+            </div>
+
+            <div id="confirmTabPropositions"></div>
+
+            <div id="confirmTabGraph" style="display:none;">
+              <div class="graph-toolbar">
+                <div class="prop-btn-group">
+                  <button class="btn btn-primary btn-sm graph-filter" data-rel-filter="ALL" type="button">全部关系</button>
+                  <button class="btn btn-secondary btn-sm graph-filter" data-rel-filter="CAUSES" type="button">因果联系</button>
+                  <button class="btn btn-secondary btn-sm graph-filter" data-rel-filter="CONTRASTS_WITH" type="button">易混对比</button>
+                  <button class="btn btn-secondary btn-sm graph-filter" data-rel-filter="PART_OF" type="button">归属包含</button>
+                </div>
+                <div class="prop-btn-group defense-only">
+                  <span class="chip chip-explicit mono" id="acyclicBadge">PART_OF 无环校验：通过</span>
+                  <button class="btn btn-secondary btn-sm" id="testCycleBtn" type="button">模拟环路检测 (L15)</button>
+                </div>
+              </div>
+              <div class="graph-stage">
+                <div class="graph-mobile-hint">提示：左右滑动查看完整知识关系图</div>
+                <div class="graph-scroll-wrap">
+                  <svg class="graph-svg" id="confirmGraphSvg"></svg>
+                </div>
+                <div class="graph-legend">
+                  <span class="legend-item"><span class="legend-line" style="background:#B45309;"></span>因果联系</span>
+                  <span class="legend-item"><span class="legend-line" style="border-top:2px dashed #0F6A5E;height:0;"></span>易混概念对比</span>
+                  <span class="legend-item"><span class="legend-line" style="background:#1B3A63;"></span>归属包含</span>
+                  <span class="legend-item defense-only"><span class="legend-line" style="border-top:2px dashed #94A3B8;height:0;"></span>待确认候选边</span>
+                </div>
+              </div>
+              <div id="graphInspectBar" class="alert-inline alert-info" style="margin-top:12px;">
+                点一下图里的任意知识点或连线，右侧会直接打开并高亮你笔记里的原话。
+              </div>
+            </div>
+
+            <div id="confirmTabDisambig" style="display:none;"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: MY NOTES & SEARCH -->
+        <section class="view-section" id="view-ingest" aria-label="我的笔记">
+          <div class="section-head">
+            <div>
+              <h1>我的课程笔记</h1>
+              <p class="section-desc">支持导入 Markdown 或文本型 PDF 笔记；导入后自动整理考点，随时按关键词搜回原段落。</p>
+            </div>
+            <div class="ingest-actions">
+              <button class="btn btn-primary btn-sm" id="simMdIngestBtn" type="button">导入补充笔记（管程.md）</button>
+              <button class="btn btn-danger-ghost btn-sm defense-only" id="simScanPdfBtn" type="button">测试扫描件 PDF 拦截 (L02)</button>
+            </div>
+          </div>
+
+          <div class="sheet">
+            <div class="sheet-head">
+              <h2 class="sheet-title">已导入的笔记文件</h2>
+              <span class="chip chip-neutral defense-only mono">本地 SQLite + FTS5 + BGE-small-zh</span>
+            </div>
+            <div class="table-scroll">
+              <table class="source-table">
+                <thead>
+                  <tr>
+                    <th>笔记名称</th>
+                    <th>格式</th>
+                    <th class="defense-only">版本哈希 / 解析器</th>
+                    <th>段落数</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="sourceTableBody"></tbody>
+              </table>
+            </div>
+            <div id="ingestFeedback"></div>
+          </div>
+
+          <div class="sheet sheet-gap">
+            <div class="sheet-head">
+              <h2 class="sheet-title" id="searchSectionTitle">在笔记里搜知识点</h2>
+              <span class="chip chip-explicit defense-only">FTS5 + BGE + 图谱 1 跳 · 断网可用</span>
+            </div>
+            <div class="search-bar-row">
+              <input class="text-input" id="hybridQueryInput" type="text" value="互斥" placeholder="搜个关键词试试，比如：进程、互斥、死锁、不安全状态..." aria-label="搜索课程笔记" />
+              <button class="btn btn-primary" id="runHybridSearchBtn" type="button">搜索笔记</button>
+            </div>
+            <div class="route-pills">
+              <span class="unit-locator">试试搜：</span>
+              <button class="preset-chip quick-query" data-q="进程" type="button">进程</button>
+              <button class="preset-chip quick-query" data-q="互斥" type="button">互斥</button>
+              <button class="preset-chip quick-query" data-q="死锁" type="button">死锁</button>
+              <button class="preset-chip quick-query" data-q="不安全状态" type="button">不安全状态</button>
+            </div>
+            <div class="search-hit-list" id="hybridHitList"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SESSION REVIEW & WEAK SPOTS -->
+        <section class="view-section" id="view-review" aria-label="薄弱复盘">
+          <div class="section-head">
+            <div>
+              <h1>本次薄弱点复盘</h1>
+              <p class="section-desc">只按这次自测结果整理需要再看一眼的重点；跳过或笔记没写的题目单独标灰，不会算成你答错了。</p>
+            </div>
+            <button class="btn btn-primary btn-sm" id="saveSnapshotBtn" type="button">保存本次复习记录</button>
+          </div>
+
+          <div class="metrics-strip" id="reviewMetrics"></div>
+
+          <div class="sheet">
+            <div class="sheet-head">
+              <h2 class="sheet-title">本次待复习清单</h2>
+              <span class="chip chip-neutral" id="reviewQueueCount">0 项</span>
+            </div>
+            <div class="review-list" id="reviewList"></div>
+          </div>
+
+          <div class="sheet sheet-gap">
+            <div class="sheet-head">
+              <h2 class="sheet-title">本次知识点状态图</h2>
+              <span class="chip chip-neutral">点任意知识点看对应笔记原话</span>
+            </div>
+            <div class="graph-stage">
+              <div class="graph-mobile-hint">提示：左右滑动查看完整知识点状态图</div>
+              <div class="graph-scroll-wrap">
+                <svg class="graph-svg" id="reviewGraphSvg"></svg>
+              </div>
+              <div class="graph-legend">
+                <span class="legend-item"><span class="legend-line" style="background:#0F6A5E;height:8px;width:8px;border-radius:50%;"></span>答对了</span>
+                <span class="legend-item"><span class="legend-line" style="background:#B45309;height:8px;width:8px;border-radius:50%;"></span>答对一半</span>
+                <span class="legend-item"><span class="legend-line" style="background:#A91D22;height:8px;width:8px;border-radius:50%;"></span>有偏差</span>
+                <span class="legend-item"><span class="legend-line" style="background:#64748B;height:8px;width:8px;border-radius:50%;"></span>跳过 / 无法判定</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: HISTORY REPLAY (+ DEFENSE-ONLY ABLATION & L01-L15 LAB) -->
+        <section class="view-section" id="view-history" aria-label="历史记录">
+          <div class="section-head">
+            <div>
+              <h1>历史复习记录</h1>
+              <p class="section-desc">随时回看之前的自测回答和红笔批注，直接读取本地保存的结果，不需要重新生成。</p>
+            </div>
+          </div>
+
+          <div class="sheet">
+            <div class="sheet-head">
+              <h2 class="sheet-title">已保存的自测记录</h2>
+              <span class="chip chip-explicit defense-only">L12 · 0 次模型调用 · 断网可回放</span>
+            </div>
+            <div class="review-list" id="historySessionList"></div>
+            <div id="historyReplayDrawer" style="margin-top:14px;"></div>
+          </div>
+
+          <!-- Defense-only Evaluation & Functional Test Cases -->
+          <div class="sheet sheet-gap defense-only">
+            <div class="sheet-head">
+              <h2 class="sheet-title">主对照与消融实验面板（M3 评测模板 · 示例预演数据）</h2>
+              <span class="chip chip-inferred">示意数据，待 M3 冻结测试集实测填入</span>
+            </div>
+            <div class="table-scroll">
+              <table class="source-table tabular">
+                <thead>
+                  <tr>
+                    <th>实验版本</th>
+                    <th>评测范围</th>
+                    <th>宏平均 F1</th>
+                    <th>正确误判率</th>
+                    <th>可判拒判率</th>
+                    <th>材料不足识别</th>
+                    <th>证据支持率</th>
+                    <th>中位耗时</th>
+                  </tr>
+                </thead>
+                <tbody id="ablationTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sheet sheet-gap defense-only">
+            <div class="sheet-head">
+              <h2 class="sheet-title">十五组功能用例快捷直达（L01–L15）</h2>
+              <span class="chip chip-neutral">答辩演示专用：点击直达对应校验场景</span>
+            </div>
+            <div class="table-scroll">
+              <table class="source-table">
+                <thead>
+                  <tr>
+                    <th>编号</th>
+                    <th>用例名称</th>
+                    <th>验证要点</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="testCaseTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Right Original Course Notes Drawer (Opens on click or citation highlight) -->
+    <aside class="source-pane" id="sourcePane" aria-label="课程原笔记">
+      <div class="source-pane-head">
+        <div class="source-pane-title">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+          </svg>
+          <span>课程原笔记</span>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="closeSourceBtn" type="button" aria-label="收起课程原笔记">收起</button>
+      </div>
+
+      <div class="source-pane-tools">
+        <input class="text-input" id="sourceFilterInput" type="search" placeholder="在笔记里快速找一句话..." aria-label="筛选笔记内容" style="height:34px;font-size:0.82rem;" />
+        <div class="span-verifier-bar" id="spanVerifierBar">
+          <span>点批注里的“在原笔记中高亮”，这里会自动翻到对应段落</span>
+        </div>
+      </div>
+
+      <div class="source-pane-body" id="sourcePaneBody"></div>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/graph.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# Local tooling & review artifacts
+.codegraph/
+.impeccable/
+.DS_Store
+Thumbs.db
+
+# Python & local database artifacts (for M1-M4 backend development)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.local
+
+# Editor & IDE
+.vscode/
+.idea/
