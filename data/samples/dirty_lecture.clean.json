@@ -1,0 +1,11 @@
+{
+  "_说明": "模拟模型输出的清洗指令：只删不改。index 对应 dirty_lecture.md 的块序号。真实调用时这份 JSON 由 LLM 按 server/prompts/clean_document.md 产出。",
+  "blocks": [
+    {"index": 0, "action": "drop", "tag": "页眉页脚", "reason": "含章名与页码，页眉行"},
+    {"index": 2, "action": "drop", "tag": "目录", "reason": "带引导点与页码的目录条目"},
+    {"index": 3, "action": "drop", "tag": "目录", "reason": "带引导点与页码的目录条目"},
+    {"index": 4, "action": "drop", "tag": "目录", "reason": "带引导点与页码的目录条目"},
+    {"index": 7, "action": "drop", "tag": "页眉页脚", "reason": "版权声明，每页重复"},
+    {"index": 8, "action": "drop", "tag": "页眉页脚", "reason": "纯页码"}
+  ]
+}
