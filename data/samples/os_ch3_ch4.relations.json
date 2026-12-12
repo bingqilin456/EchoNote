@@ -21,7 +21,7 @@
     },
     {
       "rel_type": "CAUSES",
-      "src": "信号量",
+      "src": "生产者持锁阻塞",
       "dst": "死锁",
       "evidence_type": "explicit",
       "unit_hint": "生产者-消费者",

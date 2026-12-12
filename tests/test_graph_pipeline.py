@@ -14,7 +14,7 @@ import pathlib
 import tempfile
 import unittest
 
-from server import candidates, db, mapping, repo, splitter, validate
+from server import candidates, db, extract, mapping, repo, splitter, validate
 from server.pipeline import ingest_and_build
 
 SAMPLE_MD = pathlib.Path(__file__).resolve().parent.parent / 'data' / 'samples' / 'os_ch3_ch4.md'
@@ -260,6 +260,24 @@ class TestPipelineEndToEnd(unittest.TestCase):
     def tearDown(self) -> None:
         self.con.close()
         self.tmp.cleanup()
+
+    def test_parallel_definitions_and_causal_events_have_exact_spans(self):
+        texts = [
+            '缓存失效是由于索引冲突导致查询失败。',
+            '当请求过多时服务超时，任务无法完成，最终导致处理失败。',
+            '阻塞态不会导致死锁。',
+            '进程是资源保护的基本单位；线程是调度的基本单位。',
+        ]
+        result = extract.extract(texts)
+        self.assertEqual({(r.src_ref, r.rel_type, r.dst_ref) for r in result.relations}, {
+            ('索引冲突', 'CAUSES', '缓存失效'), ('服务超时', 'CAUSES', '处理失败'),
+            ('进程', 'CONTRASTS_WITH', '线程'),
+        })
+        for rel in result.relations:
+            self.assertEqual(texts[rel.unit_index][rel.start:rel.end], rel.quote)
+        for concept in result.concepts:
+            for surface in concept.surfaces:
+                self.assertEqual(texts[surface.unit_index][surface.start:surface.end], surface.surface)
 
     def test_build_produces_located_evidence_and_blocks_bad_quote(self) -> None:
         report = ingest_and_build(

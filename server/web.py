@@ -8,13 +8,13 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import clean, converters, db, pipeline, practice
+from . import clean, converters, db, graph, pipeline, practice, validate
 from .learning_ai import PracticeAI
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +24,11 @@ SAMPLE = ROOT / 'data' / 'samples' / 'os_ch3_ch4.md'
 class ObjectiveRequest(BaseModel):
     docId: str
     objectiveIds: list[str] = Field(min_length=1)
+
+
+class RelationReview(BaseModel):
+    graphVersion: str
+    status: Literal['approved', 'rejected', 'validated']
 
 
 class PracticeRequest(BaseModel):
@@ -61,6 +66,14 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
     def index():
         return FileResponse(ROOT / 'web.html')
 
+    @app.get('/graph.js', include_in_schema=False)
+    def graph_script():
+        return FileResponse(ROOT / 'graph.js', media_type='text/javascript')
+
+    @app.get('/graph.css', include_in_schema=False)
+    def graph_styles():
+        return FileResponse(ROOT / 'graph.css', media_type='text/css')
+
     def build(con: sqlite3.Connection, path: Path, **kwargs) -> dict:
         with import_lock:
             try:
@@ -96,9 +109,54 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
             relations_path=str(SAMPLE.with_suffix('.relations.json')),
         )
 
+    @app.get('/documents')
+    def documents(con: Annotated[sqlite3.Connection, Depends(connection)]):
+        return [dict(row) for row in con.execute(
+            """SELECT d.doc_id AS docId, d.title AS docName, d.created_at AS createdAt
+               FROM source_doc d WHERE EXISTS (SELECT 1 FROM graph_version v WHERE v.doc_id=d.doc_id)
+               ORDER BY d.created_at DESC, d.rowid DESC"""
+        )]
+
     @app.get('/documents/{doc_id}/candidates')
     def candidates(doc_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
         return practice.list_candidates(con, doc_id)
+
+    @app.get('/documents/{doc_id}/graph')
+    def document_graph(doc_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
+        con.execute('BEGIN')
+        index = graph.Graph(con, doc_id, practice.list_candidates(con, doc_id))
+        return {'graphVersion': practice.graph_version(con, doc_id), 'nodes': list(index.nodes.values()),
+                'edges': list(index.edges.values())}
+
+    @app.get('/documents/{doc_id}/graph/search')
+    def search_graph(doc_id: str, con: Annotated[sqlite3.Connection, Depends(connection)],
+                     q: str = '', nodeId: str = '', relationType: Literal['', 'CAUSES', 'PART_OF', 'CONTRASTS_WITH'] = '',
+                     direction: Literal['both', 'in', 'out'] = 'both'):
+        con.execute('BEGIN')
+        version = practice.graph_version(con, doc_id)
+        index = graph.Graph(con, doc_id, [], source_node=nodeId)
+        if nodeId and nodeId not in index.nodes:
+            raise HTTPException(404, '当前材料中没有这个概念。')
+        return {'graphVersion': version, **index.search(q, nodeId, relationType, direction)}
+
+    @app.post('/documents/{doc_id}/relations/{relation_id}/review')
+    def review_relation(doc_id: str, relation_id: str, payload: RelationReview,
+                        con: Annotated[sqlite3.Connection, Depends(connection)]):
+        with con:
+            con.execute('BEGIN IMMEDIATE')
+            version = practice.graph_version(con, doc_id)
+            if version != payload.graphVersion:
+                raise HTTPException(409, '图谱已更新，请刷新图谱再操作。')
+            edge = graph.Graph(con, doc_id, []).edges.get(relation_id)
+            if not edge:
+                raise HTTPException(404, '关系不存在或原文校验未通过。')
+            if payload.status != edge['review_status']:
+                version = graph.record_review(con, doc_id, edge, payload.status)
+                if payload.status != 'rejected' and edge['type'] == 'PART_OF' and any(
+                    edge['source'] in cycle for cycle in validate.find_part_of_cycles(con, doc_id)
+                ):
+                    raise HTTPException(409, '这条归属关系会形成循环，已取消操作。')
+        return {'graphVersion': version, 'status': payload.status}
 
     @app.post('/objectives/lock')
     def lock(payload: ObjectiveRequest, con: Annotated[sqlite3.Connection, Depends(connection)]):

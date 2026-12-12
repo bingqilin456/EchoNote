@@ -7,7 +7,7 @@ import re
 import sqlite3
 from uuid import uuid4
 
-from . import db, repo, validate
+from . import db, graph, repo, validate
 from .clean import CleanError
 from .learning_ai import PracticeAI
 from .normalize import normalize_text
@@ -19,7 +19,7 @@ class PracticeError(ValueError):
         self.status = status
 
 
-def _graph_version(con: sqlite3.Connection, doc_id: str) -> str:
+def graph_version(con: sqlite3.Connection, doc_id: str) -> str:
     row = con.execute(
         'SELECT graph_version FROM graph_version WHERE doc_id = ?'
         ' ORDER BY CAST(SUBSTR(graph_version, 4) AS INTEGER) DESC LIMIT 1', (doc_id,),
@@ -29,20 +29,8 @@ def _graph_version(con: sqlite3.Connection, doc_id: str) -> str:
     return row['graph_version']
 
 
-def _citation(row: sqlite3.Row) -> dict:
-    return {
-        'evidenceId': row['evidence_id'],
-        'unitId': row['unit_id'],
-        'quote': row['quote'],
-        'charSpan': [row['span_start'], row['span_end']],
-        'sourceLocator': json.loads(row['source_locator']),
-        'docVersion': row['doc_version'],
-        'context': row['content'],
-    }
-
-
 def list_candidates(con: sqlite3.Connection, doc_id: str) -> list[dict]:
-    _graph_version(con, doc_id)
+    graph_version(con, doc_id)
     rows = con.execute(
         'SELECT p.proposition_id, p.statement, p.kind, p.evidence_type, p.review_status,'
         ' e.*, u.source_locator, u.content'
@@ -61,7 +49,7 @@ def list_candidates(con: sqlite3.Connection, doc_id: str) -> list[dict]:
             candidates[objective_id] = {
                 'id': objective_id, 'label': row['statement'], 'kind': row['kind'],
                 'evidenceType': row['evidence_type'], 'reviewStatus': row['review_status'],
-                'evidence': _citation(row),
+                'evidence': graph.citation(row),
             }
     return list(candidates.values())
 
@@ -72,12 +60,15 @@ def lock_objectives(con: sqlite3.Connection, doc_id: str, objective_ids: list[st
 
     with con:
         con.execute('BEGIN IMMEDIATE')
-        version = _graph_version(con, doc_id)
+        version = graph_version(con, doc_id)
         available = {item['id']: item for item in list_candidates(con, doc_id)}
         if any(objective_id not in available for objective_id in objective_ids):
             raise PracticeError('所选重点不属于这份材料，或其原文证据已失效。')
         selected = [available[objective_id] for objective_id in objective_ids]
+        contexts = graph.Graph(con, doc_id, selected).contexts()
         for objective in selected:
+            if objective['id'] in contexts:
+                objective['relations'] = contexts[objective['id']]
             repo.confirm_objective(con, objective['id'], 'web')
         session_id = uuid4().hex
         con.execute(
@@ -140,27 +131,31 @@ def _questions(con: sqlite3.Connection, session_id: str) -> list[sqlite3.Row]:
 
 def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = None) -> dict:
     session = _session(con, session_id)
+    objectives = json.loads(session['objectives_json'])
     questions = _questions(con, session_id)
-    if not questions:
-        objectives = json.loads(session['objectives_json'])
-        _check_objective_evidence(con, session['doc_id'], objectives)
-        try:
-            drafts = ai.generate(objectives) if ai else {}
-        except CleanError as exc:
-            raise PracticeError('AI 未能为本次重点生成有原文依据的题目，请重试。', 503) from exc
+    existing = {row['position'] for row in questions}
+    missing = [obj for i, obj in enumerate(objectives, 1) if i not in existing]
+    if missing and (ai or not questions):
+        _check_objective_evidence(con, session['doc_id'], missing)
+        drafts = ai.generate(missing) if ai else {
+            obj['id']: _make_prompt(obj, i) for i, obj in enumerate(objectives, 1)
+        }
         with con:
             con.execute('BEGIN IMMEDIATE')
+            # 模型调用期间可能有另一个请求已补齐部分题目，保留先写入的题和作答。
+            existing = {row['position'] for row in _questions(con, session_id)}
+            ready = [(i, obj) for i, obj in enumerate(objectives, 1)
+                     if i not in existing and obj['id'] in drafts]
+            _check_objective_evidence(con, session['doc_id'], [obj for _, obj in ready])
+            for position, objective in ready:
+                prompt = {**drafts[objective['id']], 'objective': objective}
+                con.execute(
+                    'INSERT INTO practice_question (question_id, session_id, position, prompt_json) VALUES (?,?,?,?)',
+                    (uuid4().hex, session_id, position, json.dumps(prompt, ensure_ascii=False)),
+                )
             questions = _questions(con, session_id)
-            if not questions:
-                _check_objective_evidence(con, session['doc_id'], objectives)
-                for position, objective in enumerate(objectives, start=1):
-                    prompt = drafts[objective['id']] if ai else _make_prompt(objective, position)
-                    prompt['objective'] = objective
-                    con.execute(
-                        'INSERT INTO practice_question (question_id, session_id, position, prompt_json) VALUES (?,?,?,?)',
-                        (uuid4().hex, session_id, position, json.dumps(prompt, ensure_ascii=False)),
-                    )
-                questions = _questions(con, session_id)
+    if not questions:
+        raise PracticeError('AI 未能生成通过原文复核的题目，请重试。', 503)
 
     public = []
     for row in questions:
@@ -170,12 +165,18 @@ def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = N
             'type': prompt['objective']['kind'], 'stem': prompt['stem'], 'hint': prompt['hint'],
             'origin': prompt.get('origin', 'rules'),
         })
-    return {'sessionId': session_id, 'graphVersion': session['graph_version'], 'questions': public}
+    covered = {item['objectiveId'] for item in public}
+    return {'sessionId': session_id, 'graphVersion': session['graph_version'], 'questions': public,
+            'missingObjectiveIds': [obj['id'] for obj in objectives if obj['id'] not in covered]}
 
 
 def _check_objective_evidence(con: sqlite3.Connection, doc_id: str, objectives: list[dict]) -> None:
     if any(_verified_citation(con, doc_id, objective) is None for objective in objectives):
         raise PracticeError('已确认重点的原文证据失效，请返回重新导入。', 409)
+    if any(obj.get('relations') for obj in objectives):
+        current = graph.Graph(con, doc_id, objectives).contexts()
+        if any(rel not in current[obj['id']] for obj in objectives for rel in obj.get('relations', [])):
+            raise PracticeError('关联原文或审核状态已变更，请重新确认重点。', 409)
 
 
 def _verified_citation(con: sqlite3.Connection, doc_id: str, objective: dict) -> dict | None:
@@ -188,7 +189,7 @@ def _verified_citation(con: sqlite3.Connection, doc_id: str, objective: dict) ->
         " AND p.is_objective = 1 AND p.duplicate_of IS NULL AND e.evidence_id = ? AND e.check_status = 'ok'",
         (doc_id, objective['id'], objective['label'], snapshot['evidenceId']),
     ).fetchone()
-    if row and validate.check_evidence_row(con, row)[0] == 'ok' and _citation(row) == snapshot:
+    if row and validate.check_evidence_row(con, row)[0] == 'ok' and graph.citation(row) == snapshot:
         return snapshot
     return None
 
@@ -232,16 +233,20 @@ def _invalid_citation(reason: str) -> dict:
     }
 
 
-def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None) -> dict:
+def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None, supplements: dict) -> dict:
     points = prompt.get('referencePoints') or [prompt['expected']]
+    citations = [evidence]
     if ai:
         try:
-            assessment = ai.assess(prompt, points, evidence, text)
+            assessment = ai.assess(prompt, points, evidence, text, supplements)
         except CleanError as exc:
             raise PracticeError('AI 判答暂时不可用，本次回答尚未提交，请重试。', 503) from exc
         verdict, reason = assessment.verdict, assessment.reason
         if verdict != 'unanswerable' and assessment.source_id != evidence['evidenceId']:
             return _invalid_citation('模型批注未引用该题已确认的原文，本题无法判定。')
+        if any(key not in supplements for key in assessment.support_ids):
+            return _invalid_citation('模型批注使用了未经确认的关联引文，本题无法判定。')
+        citations.extend(supplements[key] for key in assessment.support_ids)
     else:
         if prompt.get('origin') == 'ai':
             raise PracticeError('这道 AI 题需要模型判答。请恢复模型配置后重试。', 503)
@@ -251,7 +256,7 @@ def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None) ->
         'incorrect': 'filled_incorrect', 'unanswerable': 'support_uncertain',
     }
     return {
-        'verdict': verdict, 'reason': reason, 'state': states[verdict], 'citations': [evidence],
+        'verdict': verdict, 'reason': reason, 'state': states[verdict], 'citations': citations,
         'supportStatus': 'uncertain' if verdict == 'unanswerable' else 'supported',
         'referencePoints': points,
     }
@@ -280,14 +285,21 @@ def submit(
         if evidence is None:
             result.update(_invalid_citation('原文证据已失效，本题无法判定。'))
         else:
-            result.update(_feedback(prompt, evidence, text, ai))
+            supplements = {}
+            if ai and objective.get('relations'):
+                supplements = graph.Graph(con, row['doc_id'], [objective]).supplements(objective)
+            result.update(_feedback(prompt, evidence, text, ai, supplements))
 
     with con:
         con.execute('BEGIN IMMEDIATE')
         row = _question(con, question_id)
         if row['grade_json'] is not None:
             return json.loads(row['grade_json'])
-        if evidence is not None and _verified_citation(con, row['doc_id'], objective) is None:
+        invalid = evidence is not None and _verified_citation(con, row['doc_id'], objective) is None
+        if len(result['citations']) > 1:
+            current = graph.Graph(con, row['doc_id'], [objective]).supplements(objective)
+            invalid |= any(current.get(ev['evidenceId']) != ev for ev in result['citations'][1:])
+        if invalid:
             result.pop('referencePoints', None)
             result.update(_invalid_citation('原文证据已失效，本题无法判定。'))
         con.execute(
