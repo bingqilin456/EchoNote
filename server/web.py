@@ -170,6 +170,19 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
     def answer(question_id: str, payload: AnswerRequest, con: Annotated[sqlite3.Connection, Depends(connection)]):
         return practice.submit(con, question_id, payload.text, payload.skipped, payload.usedHint, ai)
 
+    @app.get('/sessions')
+    def history(con: Annotated[sqlite3.Connection, Depends(connection)]):
+        return practice.history(con)
+
+    @app.get('/sessions/{session_id}')
+    def resume(session_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
+        con.execute('BEGIN')
+        return practice.resume(con, session_id)
+
+    @app.post('/sessions/{session_id}/retry')
+    def retry(session_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
+        return practice.retry(con, session_id)
+
     @app.get('/sessions/{session_id}/review')
     def review(session_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
         return practice.review(con, session_id)

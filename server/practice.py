@@ -60,21 +60,25 @@ def lock_objectives(con: sqlite3.Connection, doc_id: str, objective_ids: list[st
 
     with con:
         con.execute('BEGIN IMMEDIATE')
-        version = graph_version(con, doc_id)
-        available = {item['id']: item for item in list_candidates(con, doc_id)}
-        if any(objective_id not in available for objective_id in objective_ids):
-            raise PracticeError('所选重点不属于这份材料，或其原文证据已失效。')
-        selected = [available[objective_id] for objective_id in objective_ids]
-        contexts = graph.Graph(con, doc_id, selected).contexts()
-        for objective in selected:
-            if objective['id'] in contexts:
-                objective['relations'] = contexts[objective['id']]
-            repo.confirm_objective(con, objective['id'], 'web')
-        session_id = uuid4().hex
-        con.execute(
-            'INSERT INTO practice_session (session_id, doc_id, graph_version, objectives_json, created_at)'
-            ' VALUES (?,?,?,?,?)', (session_id, doc_id, version, json.dumps(selected, ensure_ascii=False), db.now()),
-        )
+        return _lock(con, doc_id, objective_ids)
+
+
+def _lock(con: sqlite3.Connection, doc_id: str, objective_ids: list[str]) -> dict:
+    version = graph_version(con, doc_id)
+    available = {item['id']: item for item in list_candidates(con, doc_id)}
+    if any(objective_id not in available for objective_id in objective_ids):
+        raise PracticeError('所选重点不属于这份材料，或其原文证据已失效。')
+    selected = [available[objective_id] for objective_id in objective_ids]
+    contexts = graph.Graph(con, doc_id, selected).contexts()
+    for objective in selected:
+        if objective['id'] in contexts:
+            objective['relations'] = contexts[objective['id']]
+        repo.confirm_objective(con, objective['id'], 'web')
+    session_id = uuid4().hex
+    con.execute(
+        'INSERT INTO practice_session (session_id, doc_id, graph_version, objectives_json, created_at)'
+        ' VALUES (?,?,?,?,?)', (session_id, doc_id, version, json.dumps(selected, ensure_ascii=False), db.now()),
+    )
     return {'sessionId': session_id, 'graphVersion': version, 'objectiveIds': objective_ids}
 
 
@@ -117,7 +121,10 @@ def _make_prompt(objective: dict, position: int) -> dict:
 
 
 def _session(con: sqlite3.Connection, session_id: str) -> sqlite3.Row:
-    session = con.execute('SELECT * FROM practice_session WHERE session_id = ?', (session_id,)).fetchone()
+    session = con.execute(
+        'SELECT s.*, d.title, r.parent_id FROM practice_session s JOIN source_doc d USING(doc_id)'
+        ' LEFT JOIN practice_retry r USING(session_id) WHERE s.session_id = ?', (session_id,)
+    ).fetchone()
     if session is None:
         raise PracticeError('找不到练习会话。', 404)
     return session
@@ -129,6 +136,71 @@ def _questions(con: sqlite3.Connection, session_id: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def history(con: sqlite3.Connection) -> list[dict]:
+    # 未生成题目的会话也允许继续，列表只返回进度。
+    return [dict(row) for row in con.execute(
+        """SELECT s.session_id AS sessionId, s.created_at AS createdAt, s.doc_id AS docId,
+                  d.title AS docName, r.parent_id AS parentId, json_array_length(s.objectives_json) AS total,
+                  COUNT(q.question_id) AS generated, COUNT(q.grade_json) AS answered
+           FROM practice_session s JOIN source_doc d USING(doc_id)
+           LEFT JOIN practice_retry r USING(session_id) LEFT JOIN practice_question q USING(session_id)
+           GROUP BY s.session_id ORDER BY s.created_at DESC, s.rowid DESC"""
+    )]
+
+
+def _weak(grade: dict) -> bool:
+    return grade['skipped'] or grade['verdict'] in ('partially_correct', 'incorrect')
+
+
+def retry(con: sqlite3.Connection, session_id: str) -> dict:
+    """重新核验再练目标和当前关系，不复制历史评分。"""
+    with con:
+        con.execute('BEGIN IMMEDIATE')
+        session = _session(con, session_id)
+        weak = []
+        for row in _questions(con, session_id):
+            if not row['grade_json']:
+                raise PracticeError('请先完成本轮已有的题目。', 409)
+            if _weak(json.loads(row['grade_json'])):
+                weak.append(json.loads(row['prompt_json'])['objective'])
+        if not weak:
+            raise PracticeError('这轮没有答错、部分正确或跳过的题目。', 409)
+        if any(_verified_citation(con, session['doc_id'], obj) is None for obj in weak):
+            raise PracticeError('重点的原文已变化，请重新确认重点。', 409)
+        locked = _lock(con, session['doc_id'], [obj['id'] for obj in weak])
+        con.execute('INSERT INTO practice_retry (session_id, parent_id) VALUES (?,?)',
+                    (locked['sessionId'], session_id))
+        return locked
+
+
+def _previous(con: sqlite3.Connection, session: sqlite3.Row) -> dict:
+    if not session['parent_id']:
+        return {}
+    previous = {}
+    for row in _questions(con, session['parent_id']):
+        prompt = json.loads(row['prompt_json'])
+        previous[prompt['objective']['id']] = {
+            'stem': prompt['stem'], 'answer': row['answer_text'], 'grade': json.loads(row['grade_json']),
+        }
+    return previous
+
+
+def resume(con: sqlite3.Connection, session_id: str) -> dict:
+    session = _session(con, session_id)
+    questions = _questions(con, session_id)
+    data = _public_questions(session, questions)
+    previous = _previous(con, session)
+    for public, row in zip(data['questions'], questions):
+        if row['grade_json'] is not None:
+            public['answer'] = row['answer_text']
+            public['grade'] = json.loads(row['grade_json'])
+            # 再练题提交前不返回上轮的答案和批注。
+            if public['objectiveId'] in previous:
+                public['previous'] = previous[public['objectiveId']]
+    return {**data, 'docId': session['doc_id'], 'docName': session['title'],
+            'createdAt': session['created_at'], 'parentId': session['parent_id']}
+
+
 def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = None) -> dict:
     session = _session(con, session_id)
     objectives = json.loads(session['objectives_json'])
@@ -137,9 +209,14 @@ def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = N
     missing = [obj for i, obj in enumerate(objectives, 1) if i not in existing]
     if missing and (ai or not questions):
         _check_objective_evidence(con, session['doc_id'], missing)
-        drafts = ai.generate(missing) if ai else {
-            obj['id']: _make_prompt(obj, i) for i, obj in enumerate(objectives, 1)
-        }
+        if ai:
+            previous = _previous(con, session)
+            drafts = ai.generate([
+                {**obj, 'previousStem': previous[obj['id']]['stem']} if obj['id'] in previous else obj
+                for obj in missing
+            ])
+        else:
+            drafts = {obj['id']: _make_prompt(obj, i) for i, obj in enumerate(objectives, 1)}
         with con:
             con.execute('BEGIN IMMEDIATE')
             # 模型调用期间可能有另一个请求已补齐部分题目，保留先写入的题和作答。
@@ -157,6 +234,11 @@ def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = N
     if not questions:
         raise PracticeError('AI 未能生成通过原文复核的题目，请重试。', 503)
 
+    return _public_questions(session, questions)
+
+
+def _public_questions(session: sqlite3.Row, questions: list[sqlite3.Row]) -> dict:
+    objectives = json.loads(session['objectives_json'])
     public = []
     for row in questions:
         prompt = json.loads(row['prompt_json'])
@@ -166,7 +248,8 @@ def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = N
             'origin': prompt.get('origin', 'rules'),
         })
     covered = {item['objectiveId'] for item in public}
-    return {'sessionId': session_id, 'graphVersion': session['graph_version'], 'questions': public,
+    return {'sessionId': session['session_id'], 'graphVersion': session['graph_version'], 'questions': public,
+            'objectiveIds': [obj['id'] for obj in objectives],
             'missingObjectiveIds': [obj['id'] for obj in objectives if obj['id'] not in covered]}
 
 
@@ -315,17 +398,25 @@ def review(con: sqlite3.Connection, session_id: str) -> dict:
     questions = _questions(con, session_id)
     counts = dict.fromkeys(('correct', 'partially_correct', 'incorrect', 'unanswerable', 'skipped'), 0)
     states = {}
+    weak = set()
     for question in questions:
         objective_id = json.loads(question['prompt_json'])['objective']['id']
         grade = json.loads(question['grade_json']) if question['grade_json'] else None
         states[objective_id] = grade['state'] if grade else 'objective_unfilled'
         if grade:
+            if _weak(grade):
+                weak.add(objective_id)
             counts['skipped' if grade['skipped'] else grade['verdict']] += 1
+    # 重点文本可能就是答案，未交卷时仅提供进度。
+    finished = bool(questions) and sum(counts.values()) == len(questions)
     return {
         'sessionId': session_id, 'graphVersion': session['graph_version'], 'counts': counts,
         'coveredObjectives': len(questions), 'totalObjectives': len(objectives),
+        'retryObjectiveIds': [obj['id'] for obj in objectives if obj['id'] in weak],
         'items': [
-            {'objectiveId': obj['id'], 'label': obj['label'], 'state': states.get(obj['id'], 'objective_not_generated')}
+            {'objectiveId': obj['id'],
+             'label': obj['label'] if finished else '',
+             'state': states.get(obj['id'], 'objective_not_generated')}
             for obj in objectives
         ],
     }

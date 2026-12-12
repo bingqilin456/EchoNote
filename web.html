@@ -61,6 +61,38 @@
     .card { padding: 14px; }
     button { padding: 6px 10px; }
   }
+  .study {margin-bottom:16px; overflow-wrap:anywhere}
+  .study .bar {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px}
+  .study .bar h2 {margin:0}
+  .study select {font:inherit; font-size:13px; color:#42566e; padding:5px; border:1px solid #d0d7de; border-radius:6px; max-width:55%}
+  .session {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:center; padding:14px 0; border-bottom:1px solid #edf0f4}
+  .session h3 {margin:4px 0; font-size:14px; color:#233955}
+  .session .muted, .study .muted {font-size:12px; line-height:1.7}
+  .session:last-child {border:0; padding-bottom:0}
+  .progress {width:100%; height:5px; border-radius:6px; background:#edf1f6; overflow:hidden; margin-top:8px}
+  .progress div {height:100%; background:#228654; border-radius:6px}
+  .progress.pending div {background:#3677bb}
+  .study details summary {color:#285d9e; line-height:1.8}
+  .study li {padding:14px 0}
+  .study .grade {padding:10px 14px; background:#f7f9fc; border:0; border-radius:8px}
+  .study .grade .row {margin:3px 0}
+  .study .answer {white-space:pre-wrap; font-size:14px}
+  .study .stem {color:#1b3a63; line-height:1.65}
+  .study .past {margin-top:12px; padding:10px 14px; border-left:3px solid #b2c2d7}
+  .study .past .grade {background:#fff; padding:0}
+  .study .changes {color:#19713d; background:#edf9f1; padding:10px 12px; border-radius:8px; font-size:14px}
+  .study .filters {display:flex; gap:8px; flex-wrap:wrap; margin-top:20px}
+  .filters button[aria-pressed=true] {background:#eaf2ff; border-color:#a7c2e8; color:#164c94}
+  .session-home {margin-left:auto; color:#24558b; background:white}
+  .study .summary {font-weight:500; font-size:14px; line-height:1.65; margin:4px 0 6px}
+  .study .summary details {font-weight:400}
+  @media (max-width:500px) {
+    .study .bar select {max-width:100%}
+    .session {gap:8px}
+    .study .grade, .study .past {padding:8px}
+    .session-home {margin-left:0}
+    .study button {padding:7px 9px}
+  }
 </style>
 <link rel="stylesheet" href="graph.css">
 </head>
@@ -75,6 +107,8 @@ const state = {
   docName: '',
   candidates: [],
   documents: [],
+  sessions: [], filterDoc: '', historyLimit: 5,
+  createdAt: '', parentId: null, allResults: false,
   graphOpen: false,
   locked: null,
   questions: [],
@@ -142,12 +176,70 @@ function navHtml() {
   const idx = STEPS.indexOf(state.step);
   return `<nav>${STEPS.map((s, i) =>
     `<span class="${i === idx ? 'active' : (i < idx ? 'done' : '')}">${stepLabel(s)}</span>`
-  ).join('')}</nav>`;
+  ).join('')}${state.sessionId ? '<button class="session-home" data-action="restart">返回学习记录</button>' : ''}</nav>`;
 }
 
 /* ========== 页面：导入 ========== */
+function historyHtml() {
+  if (!state.sessions.length) return '';
+  const sessions = state.sessions.filter(s => !state.filterDoc || s.docId === state.filterDoc);
+  const docs = new Map(state.sessions.map(s => [s.docId, s.docName]));
+  return `<section class="card study">
+    <div class="bar"><h2>学习记录</h2>
+      <select id="historyDoc" aria-label="按材料筛选学习记录">
+        <option value="">全部材料（${docs.size}）</option>
+        ${Array.from(docs, ([id, name]) => `<option value="${esc(id)}" ${id === state.filterDoc ? 'selected' : ''}>${esc(name)}</option>`).join('')}
+      </select>
+    </div>
+    ${sessions.slice(0, state.historyLimit).map(s => {
+      const done = s.answered === s.total;
+      const gap = s.total - s.generated;
+      const action = done ? '查看复盘' : !s.generated ? '继续出题' : s.generated === s.answered ? '查看缺口' : '继续练习';
+      return `<article class="session">
+        <div>
+          <div class="muted">${s.parentId ? '薄弱点再练' : '自测'} · ${esc(s.createdAt)}</div>
+          <h3>${esc(s.docName)}</h3>
+          <div class="muted">已完成 ${s.answered} / ${s.total} 题${gap ? ` · 待出题 ${gap}` : ''}</div>
+          <div class="progress ${done ? '' : 'pending'}"><div style="width:${100*s.answered/s.total}%"></div></div>
+        </div>
+        <button data-action="resume" class="${done ? '' : 'primary'}" data-id="${esc(s.sessionId)}">${action}</button>
+      </article>`;
+    }).join('')}
+    ${sessions.length > state.historyLimit ? '<div class="row"><button data-action="more-history">显示更多记录</button></div>' : ''}
+  </section>`;
+}
+
+function gradeHtml(g, answer) {
+  const verdict = g.skipped ? 'skipped' : g.verdict;
+  return `<div class="grade">
+    <div class="row">${badge('verdict', verdict)}
+      ${g.skipped ? '' : badge('support', g.supportStatus)}
+      <span class="muted">${g.origin === 'ai' ? 'AI 批注' : ''}${g.usedHint ? ' · 用过提示' : ''}</span>
+    </div>
+    ${g.skipped ? '' : `<h4>我的回答</h4><p class="answer">${esc(answer)}</p>`}
+    <p>${esc(g.reason)}</p>
+    ${g.citations.length ? `<h4>原文证据</h4>${g.citations.map(evidenceHtml).join('')}` : ''}
+    ${g.referencePoints ? `<h4>参考要点</h4><ul>${g.referencePoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+  </div>`;
+}
+
+function previousHtml(q) {
+  if (!q.previous) return '';
+  const p = q.previous;
+  return `<details class="past"><summary>对比上轮作答</summary>
+    <p class="stem">${esc(p.stem)}</p>${gradeHtml(p.grade, p.answer)}</details>`;
+}
+
+function fillGaps() {
+  if (!state.missing.length) return '';
+  return `<div class="row">
+    <span class="muted">还有 ${state.missing.length} 个重点待出题，已有作答会保留。</span>
+    <button data-action="retry-missing">${state.questions.length ? '仅补出缺失题目' : '生成练习'}</button>
+  </div>`;
+}
+
 function renderImport() {
-  return `<section class="card">
+  return `${historyHtml()}<section class="card">
     <h2>1. 导入复习材料</h2>
     <p class="muted">支持 Markdown、TXT、DOCX、PPTX 和文本型 PDF。</p>
     <div class="row">
@@ -204,7 +296,7 @@ function renderPractice() {
   const qs = state.questions;
   const i = state.currentQ;
   const q = qs[i];
-  if (!q) return `<section class="card">本批次没有可生成的题目，请回看缺口。</section>`;
+  if (!q) return `<section class="card study"><h2>${esc(state.docName)}</h2>${fillGaps()}</section>`;
   const g = state.grades[q.questionId];
   const hint = state.hints[q.questionId];
   const draft = state.drafts[q.questionId] || '';
@@ -223,23 +315,14 @@ function renderPractice() {
       ${hint ? `<p class="hint">方向提示：${esc(hint)}</p>` : ''}
     `;
   } else {
-    body = `<div class="grade">
-      ${g.origin === 'ai' ? '<p class="muted">AI 批注</p>' : ''}
-      <div class="row">${badge('verdict', g.skipped ? 'skipped' : g.verdict)}
-        ${g.skipped ? '' : badge('support', g.supportStatus)}</div>
-      <p>${esc(g.reason)}</p>
-      ${g.citations.length ? `<h4>原文证据</h4>${g.citations.map(evidenceHtml).join('')}` : ''}
-      ${g.referencePoints ? `<h4>参考要点</h4><ul>${g.referencePoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-    </div>`;
+    body = gradeHtml(g, q.answer) + previousHtml(q);
   }
 
-  return `<section class="card">
-    <h2>3. 主动回忆练习</h2>
-    <p class="muted">必检目标 ${state.locked ? state.locked.objectiveIds.length : 0} 个 · 第 ${i + 1}/${qs.length} 题 · 参考答案提交后才显示</p>
-    ${state.missing.length ? `<div class="row">
-      <span>还有 ${state.missing.length} 个重点未生成有效题目，可先完成已有练习。</span>
-      <button data-action="retry-missing">仅补出缺失题目</button>
-    </div>` : ''}
+  return `<section class="card study">
+    <h2>${state.parentId ? '薄弱点再练' : '主动回忆练习'}</h2>
+    <p class="muted">${esc(state.docName)} · 第 ${i + 1}/${qs.length} 题 · 已完成 ${Object.keys(state.grades).length} 题</p>
+    <div class="progress"><div style="width:${100*Object.keys(state.grades).length/state.locked.objectiveIds.length}%"></div></div>
+    ${fillGaps()}
     <div class="question">
       <div class="row">
         <span class="tag">${esc({boundary: '定义与条件', cause: '原因与结果', contrast: '辨析'}[q.type])}</span>
@@ -276,28 +359,44 @@ const STATE_COLOR = {
 function renderReview() {
   const r = state.review;
   if (state.graphOpen) return GraphView.html();
-  if (!r) return `<section class="card">暂无复盘数据。</section>`;
-  return `<section class="card">
-    <h2>4. 本次复盘</h2>
-    <p class="muted">覆盖 ${r.coveredObjectives}/${r.totalObjectives} 个必检目标 · 图谱版本 ${esc(r.graphVersion)}</p>
+  const byId = new Map(state.questions.map(q => [q.objectiveId, q]));
+  const weak = r.retryObjectiveIds.length;
+  const pending = r.items.filter(i => i.state !== 'filled_correct');
+  const changes = state.questions.filter(q => q.previous && q.grade?.verdict === 'correct').length;
+  const all = !pending.length || state.allResults;
+  return `<section class="card study">
+    <h2>${state.parentId ? '薄弱点再练' : '本次复盘'} · ${esc(state.docName)}</h2>
+    <p class="muted">${esc(state.createdAt)} · 已出题 ${r.coveredObjectives} / ${r.totalObjectives}</p>
     <div class="counts">
-      ${Object.entries(r.counts).map(([k, v]) => `${badge('verdict', k)} ${v}`).join('')}
+      ${Object.entries(r.counts).filter(([,v]) => v).map(([k,v]) => `<span>${badge('verdict',k)} ${v}</span>`).join('')}
     </div>
-    <button data-action="open-graph">在图谱中查看本次表现</button>
-    <h3>待复习与缺口</h3>
-    <ul class="review-list">
-      ${r.items.map(item => `
-        <li>
-          <div class="row">
-            <strong>${esc(item.label)}</strong>
-            <span class="state ${STATE_COLOR[item.state] || 'gray'}">${esc(STATE_LABEL[item.state] || item.state)}</span>
-          </div>
-        </li>
-      `).join('')}
-    </ul>
+    ${state.parentId ? `<p class="changes">上轮选出的 ${r.totalObjectives} 个重点中，这次答对了 ${changes} 个。</p>` : ''}
     <div class="row">
-      <button class="primary" data-action="restart">重新导入材料</button>
+      ${weak ? `<button class="primary" data-action="retrain">再练薄弱点（${weak}）</button>` : ''}
+      <button data-action="open-graph">在图谱中查看本次表现</button>
+      ${state.parentId ? `<button data-action="resume" data-id="${esc(state.parentId)}">回看上轮</button>` : ''}
     </div>
+    ${weak ? '<p class="muted">再练只选答错、部分正确和主动跳过的题，原记录会保留。</p>' : ''}
+    ${fillGaps()}
+    <div class="filters">
+      ${pending.length ? `<button data-action="pending" aria-pressed="${!all}">待复习与缺口（${pending.length}）</button>` : ''}
+      <button data-action="all-results" aria-pressed="${all}">全部记录（${r.items.length}）</button>
+    </div>
+    <ul class="review-list">
+      ${(all ? r.items : pending).map(item => {
+        const q = byId.get(item.objectiveId);
+        const before = q?.previous?.grade;
+        return `<li>
+          <div class="row">
+            ${before ? `<span class="muted">上轮</span>${badge('verdict',before.skipped ? 'skipped' : before.verdict)} → <span class="muted">本轮</span>` : ''}
+            <strong class="state ${STATE_COLOR[item.state]}">${q?.grade?.skipped ? '已跳过' : esc(STATE_LABEL[item.state])}</strong>
+          </div>
+          <p class="summary">${esc(item.label)}</p>
+          ${q?.grade ? `<details><summary>查看题目、作答与批注</summary>
+            <p class="stem">${esc(q.stem)}</p>${gradeHtml(q.grade,q.answer)}${previousHtml(q)}</details>` : ''}
+        </li>`;
+      }).join('')}
+    </ul>
   </section>`;
 }
 
@@ -378,28 +477,70 @@ async function openDocument(doc) {
   await GraphView.open();
 }
 
+// 只在当前浏览器标签页暂存未提交的文字和提示使用情况。
+function saveDraft(id) {
+  try {
+    if (state.grades[id]) sessionStorage.removeItem('echo:' + id);
+    else sessionStorage.setItem('echo:' + id, JSON.stringify({text:state.drafts[id], hint:state.usedHint[id]}));
+  } catch { /* 浏览器禁用存储时仍允许作答。 */ }
+}
+
+async function loadSession(id, mode = 'auto', focusId = '') {
+  const data = await api('/sessions/' + encodeURIComponent(id));
+  const qs = data.questions;
+  const first = qs.findIndex(q => !q.grade);
+  const focus = qs.findIndex(q => q.questionId === focusId);
+  const done = qs.length > 0 && first < 0;
+  const showReview = done && mode !== 'practice';
+  const review = showReview ? await api(`/sessions/${id}/review`) : null;
+  const grades = {}, drafts = {}, hints = {}, usedHint = {};
+  for (const q of qs) {
+    const key = q.questionId;
+    if (q.grade) {
+      grades[key] = q.grade;
+      continue;
+    }
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('echo:' + key) || '{}');
+      drafts[key] = saved.text || '';
+      if (saved.hint) {
+        hints[key] = q.hint;
+        usedHint[key] = true;
+      }
+    } catch { /* 无可恢复的草稿 */ }
+  }
+  Object.assign(state, {
+    sessionId:id, parentId:data.parentId, createdAt:data.createdAt, docId:data.docId, docName:data.docName,
+    locked:{sessionId:id, objectiveIds:data.objectiveIds}, missing:data.missingObjectiveIds, questions:qs,
+    grades, drafts, hints, usedHint, currentQ:focus >= 0 ? focus : Math.max(0, first),
+    step:showReview ? 'review' : 'practice', graphOpen:false, review, allResults:!!data.parentId,
+  });
+  history.replaceState(null,'', '?session=' + encodeURIComponent(id));
+}
+
+async function generateSession(id) {
+  await loadSession(id, 'practice');
+  await post('/practice/generate', {sessionId:id});
+  await loadSession(id, 'practice');
+}
+
 function confirmObjectives() {
   const objectiveIds = state.candidates.filter(item => item.selected).map(item => item.id);
   return runRequest('正在确认重点并生成练习…', async () => {
-    if (JSON.stringify(state.locked?.objectiveIds) !== JSON.stringify(objectiveIds)) {
-      state.locked = await post('/objectives/lock', { docId: state.docId, objectiveIds });
-    }
-    const practice = await post('/practice/generate', { sessionId: state.locked.sessionId });
-    Object.assign(state, { sessionId: practice.sessionId, questions: practice.questions,
-      missing: practice.missingObjectiveIds, step: 'practice', graphOpen: false });
+    const locked = await post('/objectives/lock', {docId:state.docId, objectiveIds});
+    await generateSession(locked.sessionId);
   });
 }
 
 function retryMissing() {
   return runRequest('正在补出缺失题目…', async () => {
-    const currentId = state.questions[state.currentQ].questionId;
-    const data = await post('/practice/generate', { sessionId: state.sessionId });
+    const current = state.questions[state.currentQ];
+    const data = await post('/practice/generate', {sessionId:state.sessionId});
     if (data.missingObjectiveIds.length === state.missing.length) {
       state.error = '这次没有新增通过复核的题目。已有作答已保留，可稍后再试。';
+      return;
     }
-    state.questions = data.questions;
-    state.missing = data.missingObjectiveIds;
-    state.currentQ = data.questions.findIndex(q => q.questionId === currentId);
+    await loadSession(state.sessionId, 'practice', current && !current.grade ? current.questionId : '');
   });
 }
 
@@ -412,17 +553,31 @@ function submitAnswer(id, skipped) {
     return;
   }
   return runRequest('正在核对答案与原文…', async () => {
-    state.grades[id] = await post(`/questions/${id}/answer`, { text, skipped, usedHint: !!state.usedHint[id] });
+    const grade = await post(`/questions/${id}/answer`, {text, skipped, usedHint:!!state.usedHint[id]});
+    const q = state.questions[state.currentQ];
+    q.grade = state.grades[id] = grade;
+    q.answer = grade.skipped ? '' : text;
+    saveDraft(id);
+    // 多标签页提交时，以数据库中首次成功保存的回答为准。
+    await loadSession(state.sessionId, 'practice', id);
   });
 }
 
 const app = document.getElementById('app');
 app.addEventListener('input', event => {
-  if (event.target.id === 'answerBox') state.drafts[event.target.dataset.qid] = event.target.value;
+  if (event.target.id === 'answerBox') {
+    const id = event.target.dataset.qid;
+    state.drafts[id] = event.target.value;
+    saveDraft(id);
+  }
 });
 app.addEventListener('change', event => {
   const input = event.target;
-  if (input.id === 'fileInput' && input.files[0]) {
+  if (input.id === 'historyDoc') {
+    state.filterDoc = input.value;
+    state.historyLimit = 5;
+    render();
+  } else if (input.id === 'fileInput' && input.files[0]) {
     importMaterial(input.files[0]);
   } else if (input.type === 'checkbox') {
     state.candidates.find(item => item.id === input.dataset.id).selected = input.checked;
@@ -435,7 +590,22 @@ app.addEventListener('click', event => {
   if (!button || state.busy) return;
   const { action, id } = button.dataset;
   switch (action) {
-    case 'open-graph': runRequest('正在加载知识图谱…', () => GraphView.open(true)); break;
+    case 'resume': runRequest('正在读取学习记录…', () => loadSession(id)); break;
+    case 'more-history': state.historyLimit += 5; render(); break;
+    case 'pending':
+    case 'all-results': state.allResults = action === 'all-results'; render(); break;
+    case 'retrain':
+      runRequest('正在为薄弱点生成新一轮练习…', async () => {
+        const locked = await post(`/sessions/${state.sessionId}/retry`, {});
+        await generateSession(locked.sessionId);
+      });
+      break;
+    case 'open-graph':
+      runRequest('正在加载知识图谱…', async () => {
+        if (state.step === 'review') state.candidates = await api(`/documents/${state.docId}/candidates`);
+        await GraphView.open(true);
+      });
+      break;
     case 'close-graph': state.graphOpen = false; state.error = ''; render(); break;
     case 'import-sample': importMaterial(); break;
     case 'existing':
@@ -446,6 +616,7 @@ app.addEventListener('click', event => {
     case 'hint':
       state.hints[id] = state.questions[state.currentQ].hint;
       state.usedHint[id] = true;
+      saveDraft(id);
       render();
       break;
     case 'submit': submitAnswer(id, false); break;
@@ -456,25 +627,24 @@ app.addEventListener('click', event => {
       state.error = '';
       render();
       break;
-    case 'finish':
-      runRequest('正在汇总本次练习…', async () => {
-        state.review = await api(`/sessions/${state.sessionId}/review`);
-        state.step = 'review';
-      });
-      break;
-    case 'restart': location.reload(); break;
+    case 'finish': runRequest('正在汇总本次练习…', () => loadSession(state.sessionId)); break;
+    case 'restart': location.assign(location.pathname); break;
   }
 });
 render();
 if (location.protocol !== 'file:') {
-  api('/documents').then(docs => {
-    state.documents = docs;
-    if (docs.length && state.step === 'import' && !state.busy) render();
-  }).catch(() => {
-    if (state.step === 'import' && !state.busy) {
-      state.error = '暂时无法读取已入库的图谱，请检查本地服务。';
-      render();
+  const sessionId = new URLSearchParams(location.search).get('session');
+  runRequest('正在读取学习记录…', async () => {
+    if (sessionId) {
+      try {
+        await loadSession(sessionId);
+        return;
+      } catch (error) {
+        state.error = error.message;
+        history.replaceState(null, '', location.pathname);
+      }
     }
+    [state.documents, state.sessions] = await Promise.all([api('/documents'), api('/sessions')]);
   });
 }
 </script>
