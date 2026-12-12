@@ -31,6 +31,14 @@ class RelationReview(BaseModel):
     status: Literal['approved', 'rejected', 'validated']
 
 
+class ObjectiveEdit(BaseModel):
+    graphVersion: str
+    evidenceId: str
+    statement: str = Field(min_length=1, max_length=4000)
+    quote: str = Field(min_length=1, max_length=8000)
+    kind: Literal['boundary', 'cause', 'contrast']
+
+
 class PracticeRequest(BaseModel):
     sessionId: str
 
@@ -119,7 +127,16 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
 
     @app.get('/documents/{doc_id}/candidates')
     def candidates(doc_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
+        con.execute('BEGIN')
         return practice.list_candidates(con, doc_id)
+
+    @app.post('/documents/{doc_id}/candidates/{objective_id}/edit')
+    def edit(doc_id: str, objective_id: str, payload: ObjectiveEdit,
+             con: Annotated[sqlite3.Connection, Depends(connection)]):
+        return practice.edit_objective(
+            con, doc_id, objective_id, version=payload.graphVersion, evidence_id=payload.evidenceId,
+            statement=payload.statement, quote=payload.quote, kind=payload.kind, ai=ai,
+        )
 
     @app.get('/documents/{doc_id}/graph')
     def document_graph(doc_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):

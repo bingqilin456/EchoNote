@@ -106,6 +106,13 @@ CREATE TABLE IF NOT EXISTS proposition (
 
 CREATE INDEX IF NOT EXISTS ix_prop_doc ON proposition(doc_id, review_status);
 
+-- 每次修订保留上一版。已锁定的会话仍能核验原证据，新的选题只使用末版。
+CREATE TABLE IF NOT EXISTS proposition_revision (
+  previous_id TEXT PRIMARY KEY REFERENCES proposition(proposition_id) ON DELETE CASCADE,
+  current_id TEXT NOT NULL UNIQUE REFERENCES proposition(proposition_id) ON DELETE CASCADE,
+  CHECK (previous_id <> current_id)
+);
+
 -- 6. 证据（命题与关系共用：引文 + 区间）
 CREATE TABLE IF NOT EXISTS evidence (
   evidence_id     TEXT PRIMARY KEY,
@@ -270,4 +277,11 @@ CREATE TABLE IF NOT EXISTS practice_retry (
   session_id TEXT PRIMARY KEY REFERENCES practice_session(session_id) ON DELETE CASCADE,
   parent_id  TEXT NOT NULL REFERENCES practice_session(session_id) ON DELETE CASCADE,
   CHECK (session_id <> parent_id)
+);
+
+-- 保留初判和复核依据，不把被拦截的批注送回学生端。
+CREATE TABLE IF NOT EXISTS practice_check (
+  question_id TEXT PRIMARY KEY REFERENCES practice_question(question_id) ON DELETE CASCADE,
+  check_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
