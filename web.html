@@ -1,719 +1,161 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="icon" href="data:," />
-<title>知返 EchoNote · 课程复习</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2328; }
-  #app { max-width: 860px; margin: 0 auto; padding: 16px; }
-  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  mark { background: #ffec99; color: inherit; }
-  details summary { cursor: pointer; font-size: 13px; }
-  .source-context { white-space: pre-wrap; overflow-wrap: anywhere; }
-  header h1 { font-size: 20px; margin: 0 0 6px; }
-  header .sub { color: #6a737d; font-size: 13px; margin-bottom: 12px; }
-  nav { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #6a737d; margin-bottom: 16px; }
-  nav span.active { color: #0969da; font-weight: 600; }
-  nav span.done { color: #1f883d; }
-  .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
-  h2 { font-size: 17px; margin: 0 0 6px; }
-  h3 { font-size: 15px; margin: 16px 0 8px; }
-  h4 { font-size: 14px; margin: 12px 0 6px; }
-  p { margin: 6px 0; line-height: 1.6; }
-  .muted { color: #6a737d; font-size: 13px; }
-  .error { color: #cf222e; font-size: 13px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
-  button { padding: 6px 12px; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
-  button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
-  button.danger { color: #cf222e; }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  textarea { width: 100%; padding: 8px; border: 1px solid #d0d7de; border-radius: 6px; font: inherit; resize: vertical; }
-  .candidate-list { list-style: none; padding: 0; margin: 8px 0; }
-  .candidate-list li { border-top: 1px solid #eee; padding: 12px 0; }
-  .candidate-list li.rejected { opacity: .45; }
-  .candidate-list label { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; cursor: pointer; }
-  .meta { display: flex; gap: 6px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
-  .badge { font-size: 12px; padding: 1px 7px; border-radius: 999px; color: #fff; white-space: nowrap; }
-  .badge.green { background: #1f883d; } .badge.amber { background: #bf8700; }
-  .badge.red { background: #cf222e; } .badge.blue { background: #0969da; }
-  .badge.gray { background: #6e7781; }
-  .evidence { border-left: 3px solid #d0d7de; margin: 8px 0; padding: 6px 12px; background: #f6f8fa; border-radius: 0 6px 6px 0; }
-  .evidence p { margin: 2px 0; }
-  .evidence footer { font-size: 12px; color: #6a737d; }
-  .stem { font-size: 16px; font-weight: 500; margin: 8px 0; }
-  .hint { color: #9a6700; font-size: 13px; }
-  .question { border: 1px solid #eee; border-radius: 8px; padding: 16px; }
-  .grade { margin-top: 12px; border-top: 1px dashed #ddd; padding-top: 10px; }
-  .counts { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0; font-size: 13px; }
-  .review-list { list-style: none; padding: 0; margin: 0; }
-  .review-list li { border-top: 1px solid #eee; padding: 10px 0; }
-  .state { font-size: 13px; }
-  .state.gray { color: #6a737d; } .state.red { color: #cf222e; }
-  .state.amber { color: #bf8700; } .state.green { color: #1f883d; }
-  .tag { font-size: 12px; background: #eef1f4; padding: 1px 8px; border-radius: 4px; color: #444; }
-  .stepbar { font-size: 12px; color: #6a737d; margin-bottom: 8px; }
-  @media (max-width: 390px) {
-    #app { padding: 8px; }
-    nav { gap: 6px; font-size: 12px; }
-    .card { padding: 14px; }
-    button { padding: 6px 10px; }
-  }
-  .study {margin-bottom:16px; overflow-wrap:anywhere}
-  .study .bar {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px}
-  .study .bar h2 {margin:0}
-  .study select {font:inherit; font-size:13px; color:#42566e; padding:5px; border:1px solid #d0d7de; border-radius:6px; max-width:55%}
-  .session {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:center; padding:14px 0; border-bottom:1px solid #edf0f4}
-  .session h3 {margin:4px 0; font-size:14px; color:#233955}
-  .session .muted, .study .muted {font-size:12px; line-height:1.7}
-  .session:last-child {border:0; padding-bottom:0}
-  .progress {width:100%; height:5px; border-radius:6px; background:#edf1f6; overflow:hidden; margin-top:8px}
-  .progress div {height:100%; background:#228654; border-radius:6px}
-  .progress.pending div {background:#3677bb}
-  .study details summary {color:#285d9e; line-height:1.8}
-  .study li {padding:14px 0}
-  .study .grade {padding:10px 14px; background:#f7f9fc; border:0; border-radius:8px}
-  .study .grade .row {margin:3px 0}
-  .study .answer {white-space:pre-wrap; font-size:14px}
-  .study .stem {color:#1b3a63; line-height:1.65}
-  .study .past {margin-top:12px; padding:10px 14px; border-left:3px solid #b2c2d7}
-  .study .past .grade {background:#fff; padding:0}
-  .study .changes {color:#19713d; background:#edf9f1; padding:10px 12px; border-radius:8px; font-size:14px}
-  .study .filters {display:flex; gap:8px; flex-wrap:wrap; margin-top:20px}
-  .filters button[aria-pressed=true] {background:#eaf2ff; border-color:#a7c2e8; color:#164c94}
-  .session-home {margin-left:auto; color:#24558b; background:white}
-  .editor label {display:block; font-size:14px; margin:16px 0 6px; font-weight:600}
-  .editor select {max-width:100%; padding:7px 12px; border:1px solid #c7d7e8; border-radius:6px}
-  .editor textarea {line-height:1.65; font-size:15px}
-  .edit-link {margin:5px 0; color:#21568a; background:#f3f8fe; border-color:#d6e3f0}
-  .candidate-list .revised {border-left:3px solid #218650; padding-left:12px; background:#f6fcf8}
-  .study .summary {font-weight:500; font-size:14px; line-height:1.65; margin:4px 0 6px}
-  .study .summary details {font-weight:400}
-  @media (max-width:500px) {
-    .study .bar select {max-width:100%}
-    .session {gap:8px}
-    .study .grade, .study .past {padding:8px}
-    .session-home {margin-left:0}
-    .study button {padding:7px 9px}
-  }
-</style>
-<link rel="stylesheet" href="graph.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>知返 EchoNote — 课程笔记复习与查漏助手</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/graph.css" />
+  <link rel="stylesheet" href="/workspace.css" />
 </head>
 <body>
-<div id="app"></div>
-<script src="graph.js"></script>
-<script>
-/* ========== 状态 ========== */
-const state = {
-  step: 'import',          // import | confirm | practice | review
-  docId: null,
-  docName: '',
-  candidates: [],
-  editor: null, revisedId: '',
-  documents: [],
-  sessions: [], filterDoc: '', historyLimit: 5,
-  createdAt: '', parentId: null, allResults: false,
-  graphOpen: false,
-  locked: null,
-  questions: [],
-  missing: [],
-  currentQ: 0,
-  grades: {},              // questionId -> GradeResult
-  hints: {},               // questionId -> hint text
-  drafts: {},              // questionId -> 用户输入草稿
-  usedHint: {},            // questionId -> bool
-  sessionId: '',
-  review: null,
-  error: '',
-  busy: '',
-};
+  <div class="drawer-backdrop" id="drawerBackdrop" aria-hidden="true"></div>
 
-function esc(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-function badge(kind, value) {
-  const color = {
-    explicit: 'green', inferred: 'amber', guessed: 'gray',
-    candidate: 'amber', validated: 'blue', approved: 'green', rejected: 'gray',
-    correct: 'green', partially_correct: 'amber', incorrect: 'red',
-    unanswerable: 'gray', supported: 'green', unsupported: 'red', uncertain: 'gray', skipped: 'gray',
-  }[value] || 'gray';
-  const text = {
-    explicit: '有明确原文', validated: '待确认', approved: '已确认',
-    correct: '正确', partially_correct: '部分正确', incorrect: '错误',
-    unanswerable: '无法判定', supported: '原文支持', unsupported:'证据不支持', uncertain: '待核对', skipped: '已跳过',
-  }[value] || value;
-  return `<span class="badge ${color}" title="${esc(kind)}: ${esc(value)}">${esc(text)}</span>`;
-}
-
-function evidenceHtml(ev) {
-  if (!ev) return '';
-  const loc = ev.sourceLocator || {};
-  const where = [
-    ...(loc.heading_path || []),
-    loc.page ? `第 ${loc.page} 页` : '',
-    loc.slide ? `第 ${loc.slide} 张幻灯片` : '',
-    Number.isInteger(loc.para_index) ? `材料块 ${loc.para_index + 1}` : '',
-  ].filter(Boolean).join(' · ');
-  const chars = Array.from(ev.context);
-  const [start, end] = ev.charSpan;
-  const before = esc(chars.slice(0, start).join(''));
-  const after = esc(chars.slice(end).join(''));
-  return `<blockquote class="evidence">
-    <p>“${esc(ev.quote)}”</p>
-    <footer>${esc(where || '原文')} · 单元版本 ${esc(ev.docVersion)} · 字符区间 [${start}, ${end})</footer>
-    <details><summary>在原文段落中查看</summary>
-      <p class="source-context">${before}<mark>${esc(ev.quote)}</mark>${after}</p>
-    </details>
-  </blockquote>`;
-}
-
-function stepLabel(s) {
-  return { import: '1. 导入', confirm: '2. 确认重点', practice: '3. 练习', review: '4. 复盘' }[s];
-}
-
-const STEPS = ['import', 'confirm', 'practice', 'review'];
-function navHtml() {
-  const idx = STEPS.indexOf(state.step);
-  return `<nav>${STEPS.map((s, i) =>
-    `<span class="${i === idx ? 'active' : (i < idx ? 'done' : '')}">${stepLabel(s)}</span>`
-  ).join('')}${state.sessionId ? '<button class="session-home" data-action="restart">返回学习记录</button>' : ''}</nav>`;
-}
-
-/* ========== 页面：导入 ========== */
-function historyHtml() {
-  if (!state.sessions.length) return '';
-  const sessions = state.sessions.filter(s => !state.filterDoc || s.docId === state.filterDoc);
-  const docs = new Map(state.sessions.map(s => [s.docId, s.docName]));
-  return `<section class="card study">
-    <div class="bar"><h2>学习记录</h2>
-      <select id="historyDoc" aria-label="按材料筛选学习记录">
-        <option value="">全部材料（${docs.size}）</option>
-        ${Array.from(docs, ([id, name]) => `<option value="${esc(id)}" ${id === state.filterDoc ? 'selected' : ''}>${esc(name)}</option>`).join('')}
-      </select>
-    </div>
-    ${sessions.slice(0, state.historyLimit).map(s => {
-      const done = s.answered === s.total;
-      const gap = s.total - s.generated;
-      const action = done ? '查看复盘' : !s.generated ? '继续出题' : s.generated === s.answered ? '查看缺口' : '继续练习';
-      return `<article class="session">
-        <div>
-          <div class="muted">${s.parentId ? '薄弱点再练' : '自测'} · ${esc(s.createdAt)}</div>
-          <h3>${esc(s.docName)}</h3>
-          <div class="muted">已完成 ${s.answered} / ${s.total} 题${gap ? ` · 待出题 ${gap}` : ''}</div>
-          <div class="progress ${done ? '' : 'pending'}"><div style="width:${100*s.answered/s.total}%"></div></div>
+  <div class="app-shell source-collapsed" id="appShell">
+    <!-- Left Prussian Navy Navigation Rail -->
+    <aside class="rail" id="navRail" aria-label="主导航">
+      <div class="rail-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14 4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+            <circle cx="15" cy="14.5" r="1.5" fill="currentColor" stroke="none" />
+          </svg>
         </div>
-        <button data-action="resume" class="${done ? '' : 'primary'}" data-id="${esc(s.sessionId)}">${action}</button>
-      </article>`;
-    }).join('')}
-    ${sessions.length > state.historyLimit ? '<div class="row"><button data-action="more-history">显示更多记录</button></div>' : ''}
-  </section>`;
-}
-
-function gradeHtml(g, answer) {
-  const verdict = g.skipped ? 'skipped' : g.verdict;
-  return `<div class="grade">
-    <div class="row">${badge('verdict', verdict)}
-      ${g.skipped ? '' : badge('support', g.supportStatus)}
-      <span class="muted">${g.evidenceReviewed ? 'AI 批注 · 已复核证据' : g.origin === 'ai' ? 'AI 批注' : ''}${g.usedHint ? ' · 用过提示' : ''}</span>
-    </div>
-    ${g.skipped ? '' : `<h4>我的回答</h4><p class="answer">${esc(answer)}</p>`}
-    <p>${esc(g.reason)}</p>
-    ${g.citations.length ? `<h4>原文证据</h4>${g.citations.map(evidenceHtml).join('')}` : ''}
-    ${g.referencePoints ? `<h4>参考要点</h4><ul>${g.referencePoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-  </div>`;
-}
-
-function previousHtml(q) {
-  if (!q.previous) return '';
-  const p = q.previous;
-  return `<details class="past"><summary>对比上轮作答</summary>
-    <p class="stem">${esc(p.stem)}</p>${gradeHtml(p.grade, p.answer)}</details>`;
-}
-
-function fillGaps() {
-  if (!state.missing.length) return '';
-  return `<div class="row">
-    <span class="muted">还有 ${state.missing.length} 个重点待出题，已有作答会保留。</span>
-    <button data-action="retry-missing">${state.questions.length ? '仅补出缺失题目' : '生成练习'}</button>
-  </div>`;
-}
-
-function renderImport() {
-  return `${historyHtml()}<section class="card">
-    <h2>1. 导入复习材料</h2>
-    <p class="muted">支持 Markdown、TXT、DOCX、PPTX 和文本型 PDF。</p>
-    <div class="row">
-      <input type="file" id="fileInput" aria-label="上传复习材料" accept=".md,.markdown,.pdf,.txt,.docx,.pptx" />
-      <button class="primary" data-action="import-sample">导入操作系统样例</button>
-    </div>
-    ${location.protocol === 'file:' ? '<p>请启动本地 Web 服务后访问 http://127.0.0.1:8000。</p>' : ''}
-  </section>
-  ${state.documents.length ? `<section class="card g-library"><h2>已入库的图谱</h2>
-    ${state.documents.map(doc => `<div><div><strong>${esc(doc.docName)}</strong>
-      <p class="muted">${esc(doc.createdAt)}</p></div>
-      <button data-action="existing" data-id="${esc(doc.docId)}">打开图谱</button></div>`).join('')}
-  </section>` : ''}`;
-}
-
-/* ========== 页面：确认 ========== */
-function editButton(c) {
-  return `<button class="edit-link" data-action="edit" data-id="${esc(c.id)}">编辑重点</button>`;
-}
-
-function renderEditor() {
-  const e = state.editor;
-  const c = state.candidates.find(item => item.id === e.id);
-  return `<section class="card study editor">
-    <div class="bar"><h2>编辑重点</h2><button data-action="cancel-edit">取消编辑</button></div>
-    <p class="muted">保存后需重新勾选。之前的练习和批注会保留。</p>
-    <h3>原文段落</h3>
-    <p class="source-context">${esc(c.evidence.context)}</p>
-    <label for="edit-quote">引用原文</label>
-    <textarea id="edit-quote" rows="3" maxlength="8000" data-edit="quote">${esc(e.quote)}</textarea>
-    <p class="muted">可调整原引文的范围，请保留同一段中连续的原话。</p>
-    <label for="edit-statement">重点内容</label>
-    <textarea id="edit-statement" rows="3" maxlength="4000" data-edit="statement">${esc(e.statement)}</textarea>
-    <button data-action="use-quote">使用引文作为重点</button>
-    <p class="muted">启用 AI 后可用自己的话改写。请保留原文的条件、范围和否定词。</p>
-    <label for="edit-kind">练习类型</label>
-    <select id="edit-kind" data-edit="kind">
-      ${Object.entries({boundary:'定义与条件', cause:'原因与结果', contrast:'辨析'}).map(([k,v]) =>
-        `<option value="${k}" ${k === e.kind ? 'selected' : ''}>${v}</option>`).join('')}
-    </select>
-    <div class="row"><button class="primary" data-action="save-edit">校验并保存</button>
-      <button data-action="cancel-edit">取消编辑</button></div>
-  </section>`;
-}
-
-function saveEdit() {
-  const {id, ...payload} = state.editor;
-  return runRequest('正在核对重点和原文…', async () => {
-    const revised = await post(`/documents/${state.docId}/candidates/${id}/edit`, payload);
-    const index = state.candidates.findIndex(c => c.id === id);
-    if (revised.id !== id) {
-      state.candidates[index] = revised;
-      for (const c of state.candidates) c.graphVersion = revised.graphVersion;
-      state.revisedId = revised.id;
-    }
-    state.editor = null;
-    state.graphOpen = false;
-  }).then(() => document.getElementById('updated-focus')?.scrollIntoView({block:'center'}));
-}
-
-function renderConfirm() {
-  const items = state.candidates;
-  if (state.editor) return renderEditor();
-  if (state.graphOpen) return GraphView.html();
-  return `<section class="card">
-    <h2>2. 确认本次复习重点</h2>
-    <p class="muted">勾选要练习的知识点。每个重点都会生成一道题。</p>
-    <p class="stepbar">材料：${esc(state.docName)} · 共 ${items.length} 条候选</p>
-    <div class="row">
-      <button data-action="open-graph">知识图谱</button>
-      <button data-action="restart">返回导入</button>
-      <button class="primary" data-action="lock" ${items.some(c => c.selected) ? '' : 'disabled'}>确认重点并生成练习</button>
-    </div>
-    ${items.length ? '' : '<p>这份材料没有可出题的命题，请换一份材料，或试试操作系统样例。</p>'}
-    <ul class="candidate-list">
-      ${items.map(c => `
-        <li ${state.revisedId === c.id ? 'class="revised" id="updated-focus"' : ''}>
-          <label>
-            <input type="checkbox" data-id="${esc(c.id)}" ${c.selected ? 'checked' : ''} />
-            <span>${esc(c.label)}</span>
-          </label>
-          <div class="meta">
-            ${badge('evidence', c.evidenceType)}
-            ${badge('review', c.reviewStatus)}
-            ${editButton(c)}
-            ${c.edited ? '<span class="muted">已编辑</span>' : ''}
-            ${state.revisedId === c.id ? '<span class="state green">校验通过，请重新勾选此重点</span>' : ''}
-          </div>
-          ${evidenceHtml(c.evidence)}
-        </li>
-      `).join('')}
-    </ul>
-    <div class="row">
-      <button data-action="restart">返回导入</button>
-      <button class="primary" data-action="lock" ${items.some(c => c.selected) ? '' : 'disabled'}>确认重点并生成练习</button>
-    </div>
-  </section>`;
-}
-
-/* ========== 页面：练习 ========== */
-function renderPractice() {
-  const qs = state.questions;
-  const i = state.currentQ;
-  const q = qs[i];
-  if (!q) return `<section class="card study"><h2>${esc(state.docName)}</h2>${fillGaps()}</section>`;
-  const g = state.grades[q.questionId];
-  const hint = state.hints[q.questionId];
-  const draft = state.drafts[q.questionId] || '';
-  const allDone = qs.every(x => state.grades[x.questionId]);
-
-  let body = '';
-  if (!g) {
-    body = `
-      <textarea id="answerBox" aria-label="你的回答" rows="4" maxlength="10000" placeholder="先自己作答，提交后才显示参考要点"
-        data-qid="${q.questionId}">${esc(draft)}</textarea>
-      <div class="row">
-        ${q.hint ? `<button data-action="hint" data-id="${q.questionId}">给点方向</button>` : ''}
-        <button data-action="skip" data-id="${q.questionId}">跳过</button>
-        <button class="primary" data-action="submit" data-id="${q.questionId}">提交回答</button>
+        <div>
+          <div class="brand-name">知返 EchoNote</div>
+          <div class="brand-sub">课程笔记查漏复习</div>
+        </div>
       </div>
-      ${hint ? `<p class="hint">方向提示：${esc(hint)}</p>` : ''}
-    `;
-  } else {
-    body = gradeHtml(g, q.answer) + previousHtml(q);
-  }
 
-  return `<section class="card study">
-    <h2>${state.parentId ? '薄弱点再练' : '主动回忆练习'}</h2>
-    <p class="muted">${esc(state.docName)} · 第 ${i + 1}/${qs.length} 题 · 已完成 ${Object.keys(state.grades).length} 题</p>
-    <div class="progress"><div style="width:${100*Object.keys(state.grades).length/state.locked.objectiveIds.length}%"></div></div>
-    ${fillGaps()}
-    <div class="question">
-      <div class="row">
-        <span class="tag">${esc({boundary: '定义与条件', cause: '原因与结果', contrast: '辨析'}[q.type])}</span>
-        <span class="muted">${q.origin === 'ai' ? 'AI 出题' : '本地规则出题'}</span>
+      <div class="rail-chapter">
+        <div class="rail-chapter-title" id="chapterName"></div>
+        <div class="rail-chapter-meta" id="chapterMeta"></div>
       </div>
-      <p class="stem">${esc(q.stem)}</p>
-      ${body}
+
+      <nav class="rail-nav" aria-label="学习工作台">
+        <button class="nav-item active" data-view="practice">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+          <span>开始自测</span>
+          <span class="nav-badge" id="navBadgePractice"></span>
+        </button>
+
+        <button class="nav-item" data-view="confirm">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="6" cy="6" r="3" />
+            <circle cx="18" cy="6" r="3" />
+            <circle cx="12" cy="18" r="3" />
+            <path d="M8.5 7.5 11 15.5" />
+            <path d="M15.5 7.5 13 15.5" />
+          </svg>
+          <span>确认重点</span>
+          <span class="nav-badge" id="navBadgeConfirm"></span>
+        </button>
+
+        <button class="nav-item" data-view="ingest">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+            <path d="M14 2v6h6" />
+            <path d="M8 13h8" />
+            <path d="M8 17h5" />
+          </svg>
+          <span>我的笔记</span>
+          <span class="nav-badge" id="navBadgeUnits"></span>
+        </button>
+
+        <button class="nav-item" data-view="review">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 11l3 3L22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+          <span>薄弱复盘</span>
+          <span class="nav-badge" id="navBadgeReview"></span>
+        </button>
+
+        <button class="nav-item" data-view="history">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span>历史记录</span>
+          <span class="nav-badge" id="navBadgeHistory"></span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <!-- Progressive Disclosure: Defense / Engineering View Switch -->
+        <button class="defense-switch-btn" id="toggleDefenseBtn" type="button" aria-pressed="false">
+          <span class="defense-switch-label">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20V10" />
+              <path d="M18 20V4" />
+              <path d="M6 20v-4" />
+            </svg>
+            <span>答辩 / 原理视图</span>
+          </span>
+          <span class="switch-pill" id="defensePillText">已关闭</span>
+        </button>
+
+        <div id="runtimeNote" class="runtime-note defense-only"></div>
+      </div>
+    </aside>
+
+    <div class="workspace-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="打开导航菜单" aria-controls="navRail" aria-expanded="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" x2="20" y1="6" y2="6" />
+              <line x1="4" x2="20" y1="12" y2="12" />
+              <line x1="4" x2="20" y1="18" y2="18" />
+            </svg>
+          </button>
+          <span class="page-title" id="topbarTitle">开始自测</span>
+        </div>
+
+        <div class="topbar-meta">
+          <span class="version-pill mono defense-only" id="topbarProvenance"></span>
+          <button class="defense-top-chip" id="topbarDefenseBtn" type="button" aria-pressed="false">答辩视角：关</button>
+          <button class="source-toggle-btn" id="toggleSourceBtn" type="button" aria-expanded="false" aria-controls="sourcePane">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+            </svg>
+            <span>查看原笔记</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-stage" id="app">
+        <p id="notice" role="status" hidden></p>
+        <fieldset id="content"></fieldset>
+      </main>
     </div>
-    <div class="row">
-      <button data-action="prev" ${i === 0 ? 'disabled' : ''}>上一题</button>
-      <button data-action="next" ${i >= qs.length - 1 ? 'disabled' : ''}>下一题</button>
-      <button class="primary" data-action="finish" ${allDone ? '' : 'disabled'}>完成本批次，查看复盘</button>
-    </div>
-  </section>`;
-}
+    <!-- Right Original Course Notes Drawer (Opens on click or citation highlight) -->
+    <aside class="source-pane" id="sourcePane" aria-label="课程原笔记">
+      <div class="source-pane-head">
+        <div class="source-pane-title">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+          </svg>
+          <span>课程原笔记</span>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="closeSourceBtn" type="button" aria-label="收起课程原笔记">收起</button>
+      </div>
 
-/* ========== 页面：复盘 ========== */
-const STATE_LABEL = {
-  filled_correct: '本次正确',
-  filled_partial: '部分正确',
-  filled_incorrect: '本次错误',
-  objective_unfilled: '跳过/未完成，待复习（不等于答错）',
-  objective_not_generated: '未生成有效练习，计入覆盖缺口',
-  evidence_absent: '材料不足，无法判定',
-  citation_invalid: '引用无效，已拦截',
-  support_uncertain: '证据不确定，无法判定',
-};
-const STATE_COLOR = {
-  filled_correct: 'green', filled_partial: 'amber', filled_incorrect: 'red',
-  objective_unfilled: 'gray', objective_not_generated: 'gray',
-  evidence_absent: 'gray', citation_invalid: 'gray', support_uncertain: 'gray',
-};
+      <div class="source-pane-tools">
+        <input class="text-input" id="sourceFilterInput" type="search" placeholder="在笔记里快速找一句话..." aria-label="筛选笔记内容" style="height:34px;font-size:0.82rem;" />
+        <div class="span-verifier-bar" id="spanVerifierBar" role="status"></div>
+      </div>
 
-function renderReview() {
-  const r = state.review;
-  if (state.graphOpen) return GraphView.html();
-  const byId = new Map(state.questions.map(q => [q.objectiveId, q]));
-  const weak = r.retryObjectiveIds.length;
-  const pending = r.items.filter(i => i.state !== 'filled_correct');
-  const changes = state.questions.filter(q => q.previous && q.grade?.verdict === 'correct').length;
-  const all = !pending.length || state.allResults;
-  return `<section class="card study">
-    <h2>${state.parentId ? '薄弱点再练' : '本次复盘'} · ${esc(state.docName)}</h2>
-    <p class="muted">${esc(state.createdAt)} · 已出题 ${r.coveredObjectives} / ${r.totalObjectives}</p>
-    <div class="counts">
-      ${Object.entries(r.counts).filter(([,v]) => v).map(([k,v]) => `<span>${badge('verdict',k)} ${v}</span>`).join('')}
-    </div>
-    ${state.parentId ? `<p class="changes">上轮选出的 ${r.totalObjectives} 个重点中，这次答对了 ${changes} 个。</p>` : ''}
-    <div class="row">
-      ${weak ? `<button class="primary" data-action="retrain">再练薄弱点（${weak}）</button>` : ''}
-      <button data-action="open-graph">在图谱中查看本次表现</button>
-      ${state.parentId ? `<button data-action="resume" data-id="${esc(state.parentId)}">回看上轮</button>` : ''}
-    </div>
-    ${weak ? '<p class="muted">再练只选答错、部分正确和主动跳过的题，原记录会保留。</p>' : ''}
-    ${fillGaps()}
-    <div class="filters">
-      ${pending.length ? `<button data-action="pending" aria-pressed="${!all}">待复习与缺口（${pending.length}）</button>` : ''}
-      <button data-action="all-results" aria-pressed="${all}">全部记录（${r.items.length}）</button>
-    </div>
-    <ul class="review-list">
-      ${(all ? r.items : pending).map(item => {
-        const q = byId.get(item.objectiveId);
-        const before = q?.previous?.grade;
-        return `<li>
-          <div class="row">
-            ${before ? `<span class="muted">上轮</span>${badge('verdict',before.skipped ? 'skipped' : before.verdict)} → <span class="muted">本轮</span>` : ''}
-            <strong class="state ${STATE_COLOR[item.state]}">${q?.grade?.skipped ? '已跳过' : esc(STATE_LABEL[item.state])}</strong>
-          </div>
-          <p class="summary">${esc(item.label)}</p>
-          ${q?.grade ? `<details><summary>查看题目、作答与批注</summary>
-            <p class="stem">${esc(q.stem)}</p>${gradeHtml(q.grade,q.answer)}${previousHtml(q)}</details>` : ''}
-        </li>`;
-      }).join('')}
-    </ul>
-  </section>`;
-}
-
-/* ========== 主渲染 ========== */
-function render() {
-  document.getElementById('app').classList.toggle('exploring', state.graphOpen && !state.editor);
-  const page = {
-    import: renderImport,
-    confirm: renderConfirm,
-    practice: renderPractice,
-    review: renderReview,
-  }[state.step]();
-  document.getElementById('app').innerHTML = `
-    <header>
-      <h1>知返 EchoNote</h1>
-      <div class="sub">从课程笔记生成带原文证据的练习</div>
-    </header>
-    ${navHtml()}
-    ${state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : ''}
-    <p class="muted" role="status">${esc(state.busy)}</p>
-    <fieldset ${state.busy ? 'disabled' : ''}>${page}</fieldset>
-  `;
-}
-
-/* 请求与事件 */
-async function api(path, options = {}) {
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) {
-    const detail = Array.isArray(data.detail)
-      ? data.detail.map(item => item.msg).join('，')
-      : data.detail;
-    throw new Error(detail || `请求失败（${response.status}）`);
-  }
-  return data;
-}
-
-function post(path, payload) {
-  return api(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-}
-
-async function runRequest(message, operation) {
-  if (state.busy) return;
-  state.error = '';
-  state.busy = message;
-  render();
-  try {
-    await operation();
-  } catch (error) {
-    state.error = error.message;
-  } finally {
-    state.busy = '';
-    render();
-  }
-}
-
-function importMaterial(file) {
-  return runRequest('正在解析材料并建图…', async () => {
-    let doc;
-    if (file) {
-      const body = new FormData();
-      body.append('file', file);
-      doc = await api('/documents/import', { method: 'POST', body });
-    } else {
-      doc = await post('/documents/import-sample', {});
-    }
-    await openDocument(doc);
-  });
-}
-
-async function openDocument(doc) {
-  const candidates = await api(`/documents/${encodeURIComponent(doc.docId)}/candidates`);
-  Object.assign(state, {docId:doc.docId, docName:doc.docName, candidates, step:'confirm'});
-  await GraphView.open();
-}
-
-// 只在当前浏览器标签页暂存未提交的文字和提示使用情况。
-function saveDraft(id) {
-  try {
-    if (state.grades[id]) sessionStorage.removeItem('echo:' + id);
-    else sessionStorage.setItem('echo:' + id, JSON.stringify({text:state.drafts[id], hint:state.usedHint[id]}));
-  } catch { /* 浏览器禁用存储时仍允许作答。 */ }
-}
-
-async function loadSession(id, mode = 'auto', focusId = '') {
-  const data = await api('/sessions/' + encodeURIComponent(id));
-  const qs = data.questions;
-  const first = qs.findIndex(q => !q.grade);
-  const focus = qs.findIndex(q => q.questionId === focusId);
-  const done = qs.length > 0 && first < 0;
-  const showReview = done && mode !== 'practice';
-  const review = showReview ? await api(`/sessions/${id}/review`) : null;
-  const grades = {}, drafts = {}, hints = {}, usedHint = {};
-  for (const q of qs) {
-    const key = q.questionId;
-    if (q.grade) {
-      grades[key] = q.grade;
-      continue;
-    }
-    try {
-      const saved = JSON.parse(sessionStorage.getItem('echo:' + key) || '{}');
-      drafts[key] = saved.text || '';
-      if (saved.hint) {
-        hints[key] = q.hint;
-        usedHint[key] = true;
-      }
-    } catch { /* 无可恢复的草稿 */ }
-  }
-  Object.assign(state, {
-    sessionId:id, parentId:data.parentId, createdAt:data.createdAt, docId:data.docId, docName:data.docName,
-    locked:{sessionId:id, objectiveIds:data.objectiveIds}, missing:data.missingObjectiveIds, questions:qs,
-    grades, drafts, hints, usedHint, currentQ:focus >= 0 ? focus : Math.max(0, first),
-    step:showReview ? 'review' : 'practice', graphOpen:false, review, allResults:!!data.parentId,
-  });
-  history.replaceState(null,'', '?session=' + encodeURIComponent(id));
-}
-
-async function generateSession(id) {
-  await loadSession(id, 'practice');
-  await post('/practice/generate', {sessionId:id});
-  await loadSession(id, 'practice');
-}
-
-function confirmObjectives() {
-  const objectiveIds = state.candidates.filter(item => item.selected).map(item => item.id);
-  return runRequest('正在确认重点并生成练习…', async () => {
-    const locked = await post('/objectives/lock', {docId:state.docId, objectiveIds});
-    await generateSession(locked.sessionId);
-  });
-}
-
-function retryMissing() {
-  return runRequest('正在补出缺失题目…', async () => {
-    const current = state.questions[state.currentQ];
-    const data = await post('/practice/generate', {sessionId:state.sessionId});
-    if (data.missingObjectiveIds.length === state.missing.length) {
-      state.error = '这次没有新增通过复核的题目。已有作答已保留，可稍后再试。';
-      return;
-    }
-    await loadSession(state.sessionId, 'practice', current && !current.grade ? current.questionId : '');
-  });
-}
-
-function submitAnswer(id, skipped) {
-  const text = state.drafts[id] || '';
-  if (!skipped && !text.trim()) {
-    state.error = '请先输入回答，或选择跳过。';
-    render();
-    document.getElementById('answerBox').focus();
-    return;
-  }
-  return runRequest('正在核对答案与原文…', async () => {
-    const grade = await post(`/questions/${id}/answer`, {text, skipped, usedHint:!!state.usedHint[id]});
-    const q = state.questions[state.currentQ];
-    q.grade = state.grades[id] = grade;
-    q.answer = grade.skipped ? '' : text;
-    saveDraft(id);
-    // 多标签页提交时，以数据库中首次成功保存的回答为准。
-    await loadSession(state.sessionId, 'practice', id);
-  });
-}
-
-const app = document.getElementById('app');
-app.addEventListener('input', event => {
-  if (event.target.dataset.edit) state.editor[event.target.dataset.edit] = event.target.value;
-  if (event.target.id === 'answerBox') {
-    const id = event.target.dataset.qid;
-    state.drafts[id] = event.target.value;
-    saveDraft(id);
-  }
-});
-app.addEventListener('change', event => {
-  const input = event.target;
-  if (input.id === 'historyDoc') {
-    state.filterDoc = input.value;
-    state.historyLimit = 5;
-    render();
-  } else if (input.id === 'fileInput' && input.files[0]) {
-    importMaterial(input.files[0]);
-  } else if (input.type === 'checkbox') {
-    state.candidates.find(item => item.id === input.dataset.id).selected = input.checked;
-    app.querySelectorAll('[data-action="lock"]').forEach(b => b.disabled = !state.candidates.some(item => item.selected));
-    if (state.graphOpen) GraphView.updateSelection();
-  }
-});
-app.addEventListener('click', event => {
-  const button = event.target.closest('button[data-action]');
-  if (!button || state.busy) return;
-  const { action, id } = button.dataset;
-  switch (action) {
-    case 'edit': {
-      const c = state.candidates.find(item => item.id === id);
-      state.editor = {id, statement:c.label, kind:c.kind, quote:c.evidence.quote,
-        graphVersion:c.graphVersion, evidenceId:c.evidence.evidenceId};
-      state.revisedId = state.error = '';
-      render();
-      window.scrollTo(0,0);
-      break;
-    }
-    case 'cancel-edit': state.editor = null; state.error = ''; render(); break;
-    case 'use-quote': state.editor.statement = state.editor.quote; render(); break;
-    case 'save-edit': saveEdit(); break;
-    case 'resume': runRequest('正在读取学习记录…', () => loadSession(id)); break;
-    case 'more-history': state.historyLimit += 5; render(); break;
-    case 'pending':
-    case 'all-results': state.allResults = action === 'all-results'; render(); break;
-    case 'retrain':
-      runRequest('正在为薄弱点生成新一轮练习…', async () => {
-        const locked = await post(`/sessions/${state.sessionId}/retry`, {});
-        await generateSession(locked.sessionId);
-      });
-      break;
-    case 'open-graph':
-      runRequest('正在加载知识图谱…', async () => {
-        if (state.step === 'review') state.candidates = await api(`/documents/${state.docId}/candidates`);
-        await GraphView.open(true);
-      });
-      break;
-    case 'close-graph': state.graphOpen = false; state.error = ''; render(); break;
-    case 'import-sample': importMaterial(); break;
-    case 'existing':
-      runRequest('正在打开图谱…', () => openDocument(state.documents.find(d => d.docId === id)));
-      break;
-    case 'lock': confirmObjectives(); break;
-    case 'retry-missing': retryMissing(); break;
-    case 'hint':
-      state.hints[id] = state.questions[state.currentQ].hint;
-      state.usedHint[id] = true;
-      saveDraft(id);
-      render();
-      break;
-    case 'submit': submitAnswer(id, false); break;
-    case 'skip': submitAnswer(id, true); break;
-    case 'prev':
-    case 'next':
-      state.currentQ += action === 'prev' ? -1 : 1;
-      state.error = '';
-      render();
-      break;
-    case 'finish': runRequest('正在汇总本次练习…', () => loadSession(state.sessionId)); break;
-    case 'restart': location.assign(location.pathname); break;
-  }
-});
-render();
-if (location.protocol !== 'file:') {
-  const sessionId = new URLSearchParams(location.search).get('session');
-  runRequest('正在读取学习记录…', async () => {
-    if (sessionId) {
-      try {
-        await loadSession(sessionId);
-        return;
-      } catch (error) {
-        state.error = error.message;
-        history.replaceState(null, '', location.pathname);
-      }
-    }
-    [state.documents, state.sessions] = await Promise.all([api('/documents'), api('/sessions')]);
-  });
-}
-</script>
+      <div class="source-pane-body" id="sourcePaneBody"></div>
+    </aside>
+  </div>
+  <script src="/graph.js"></script>
+  <script src="/workspace.js"></script>
 </body>
 </html>

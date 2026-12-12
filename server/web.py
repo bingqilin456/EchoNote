@@ -1,5 +1,6 @@
 """本地 Web 入口：python -m uvicorn server.web:app --host 127.0.0.1"""
 
+import json
 import os
 import shutil
 import sqlite3
@@ -74,6 +75,22 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
     def index():
         return FileResponse(ROOT / 'web.html')
 
+    @app.get('/styles.css', include_in_schema=False)
+    def styles():
+        return FileResponse(ROOT / 'prototype/css/styles.css', media_type='text/css')
+
+    @app.get('/workspace.css', include_in_schema=False)
+    def workspace_styles():
+        return FileResponse(ROOT / 'workspace.css', media_type='text/css')
+
+    @app.get('/workspace.js', include_in_schema=False)
+    def workspace_script():
+        return FileResponse(ROOT / 'workspace.js', media_type='text/javascript')
+
+    @app.get('/runtime')
+    def runtime():
+        return {'aiEnabled': ai is not None}
+
     @app.get('/graph.js', include_in_schema=False)
     def graph_script():
         return FileResponse(ROOT / 'graph.js', media_type='text/javascript')
@@ -118,12 +135,37 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
         )
 
     @app.get('/documents')
-    def documents(con: Annotated[sqlite3.Connection, Depends(connection)]):
+    def documents(con: Annotated[sqlite3.Connection, Depends(connection)], details: bool = False):
+        if not details:
+            return [dict(row) for row in con.execute(
+                """SELECT d.doc_id AS docId, d.title AS docName, d.created_at AS createdAt
+                   FROM source_doc d WHERE EXISTS (SELECT 1 FROM graph_version v WHERE v.doc_id=d.doc_id)
+                   ORDER BY d.created_at DESC, d.rowid DESC"""
+            )]
         return [dict(row) for row in con.execute(
-            """SELECT d.doc_id AS docId, d.title AS docName, d.created_at AS createdAt
+            """SELECT d.doc_id AS docId, d.title AS docName, d.created_at AS createdAt,
+                      d.format, d.sha256, d.doc_version AS docVersion,
+                      (SELECT COUNT(*) FROM knowledge_unit u WHERE u.doc_id=d.doc_id
+                       AND u.doc_version=d.doc_version AND u.is_split_parent=0) AS unitCount
                FROM source_doc d WHERE EXISTS (SELECT 1 FROM graph_version v WHERE v.doc_id=d.doc_id)
                ORDER BY d.created_at DESC, d.rowid DESC"""
         )]
+
+    @app.get('/documents/{doc_id}/units')
+    def units(doc_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
+        """按需打开原笔记。拆分过的长段仅返回子单元，保留引文对应的坐标系。"""
+        con.execute('BEGIN')
+        version = practice.graph_version(con, doc_id)
+        rows = con.execute(
+            """SELECT u.unit_id AS unitId, u.content, u.doc_version AS docVersion,
+                      u.source_locator AS sourceLocator, u.quality
+               FROM knowledge_unit u JOIN source_doc d USING(doc_id)
+               WHERE u.doc_id=? AND u.doc_version=d.doc_version AND u.is_split_parent=0
+               ORDER BY u.order_index""", (doc_id,)
+        )
+        return {'graphVersion': version, 'units': [
+            {**dict(row), 'sourceLocator': json.loads(row['sourceLocator'])} for row in rows
+        ]}
 
     @app.get('/documents/{doc_id}/candidates')
     def candidates(doc_id: str, con: Annotated[sqlite3.Connection, Depends(connection)]):
