@@ -62,9 +62,11 @@
     button { padding: 6px 10px; }
   }
 </style>
+<link rel="stylesheet" href="graph.css">
 </head>
 <body>
 <div id="app"></div>
+<script src="graph.js"></script>
 <script>
 /* ========== 状态 ========== */
 const state = {
@@ -72,8 +74,11 @@ const state = {
   docId: null,
   docName: '',
   candidates: [],
+  documents: [],
+  graphOpen: false,
   locked: null,
   questions: [],
+  missing: [],
   currentQ: 0,
   grades: {},              // questionId -> GradeResult
   hints: {},               // questionId -> hint text
@@ -150,16 +155,27 @@ function renderImport() {
       <button class="primary" data-action="import-sample">导入操作系统样例</button>
     </div>
     ${location.protocol === 'file:' ? '<p>请启动本地 Web 服务后访问 http://127.0.0.1:8000。</p>' : ''}
-  </section>`;
+  </section>
+  ${state.documents.length ? `<section class="card g-library"><h2>已入库的图谱</h2>
+    ${state.documents.map(doc => `<div><div><strong>${esc(doc.docName)}</strong>
+      <p class="muted">${esc(doc.createdAt)}</p></div>
+      <button data-action="existing" data-id="${esc(doc.docId)}">打开图谱</button></div>`).join('')}
+  </section>` : ''}`;
 }
 
 /* ========== 页面：确认 ========== */
 function renderConfirm() {
   const items = state.candidates;
+  if (state.graphOpen) return GraphView.html();
   return `<section class="card">
     <h2>2. 确认本次复习重点</h2>
     <p class="muted">勾选要练习的知识点。每个重点都会生成一道题。</p>
     <p class="stepbar">材料：${esc(state.docName)} · 共 ${items.length} 条候选</p>
+    <div class="row">
+      <button data-action="open-graph">知识图谱</button>
+      <button data-action="restart">返回导入</button>
+      <button class="primary" data-action="lock" ${items.some(c => c.selected) ? '' : 'disabled'}>确认重点并生成练习</button>
+    </div>
     ${items.length ? '' : '<p>这份材料没有可出题的命题，请换一份材料，或试试操作系统样例。</p>'}
     <ul class="candidate-list">
       ${items.map(c => `
@@ -220,6 +236,10 @@ function renderPractice() {
   return `<section class="card">
     <h2>3. 主动回忆练习</h2>
     <p class="muted">必检目标 ${state.locked ? state.locked.objectiveIds.length : 0} 个 · 第 ${i + 1}/${qs.length} 题 · 参考答案提交后才显示</p>
+    ${state.missing.length ? `<div class="row">
+      <span>还有 ${state.missing.length} 个重点未生成有效题目，可先完成已有练习。</span>
+      <button data-action="retry-missing">仅补出缺失题目</button>
+    </div>` : ''}
     <div class="question">
       <div class="row">
         <span class="tag">${esc({boundary: '定义与条件', cause: '原因与结果', contrast: '辨析'}[q.type])}</span>
@@ -255,6 +275,7 @@ const STATE_COLOR = {
 
 function renderReview() {
   const r = state.review;
+  if (state.graphOpen) return GraphView.html();
   if (!r) return `<section class="card">暂无复盘数据。</section>`;
   return `<section class="card">
     <h2>4. 本次复盘</h2>
@@ -262,6 +283,7 @@ function renderReview() {
     <div class="counts">
       ${Object.entries(r.counts).map(([k, v]) => `${badge('verdict', k)} ${v}`).join('')}
     </div>
+    <button data-action="open-graph">在图谱中查看本次表现</button>
     <h3>待复习与缺口</h3>
     <ul class="review-list">
       ${r.items.map(item => `
@@ -281,6 +303,7 @@ function renderReview() {
 
 /* ========== 主渲染 ========== */
 function render() {
+  document.getElementById('app').classList.toggle('exploring', state.graphOpen);
   const page = {
     import: renderImport,
     confirm: renderConfirm,
@@ -345,11 +368,14 @@ function importMaterial(file) {
     } else {
       doc = await post('/documents/import-sample', {});
     }
-    const candidates = await api(`/documents/${doc.docId}/candidates`);
-    Object.assign(state, {
-      docId: doc.docId, docName: doc.docName, candidates, step: 'confirm',
-    });
+    await openDocument(doc);
   });
+}
+
+async function openDocument(doc) {
+  const candidates = await api(`/documents/${encodeURIComponent(doc.docId)}/candidates`);
+  Object.assign(state, {docId:doc.docId, docName:doc.docName, candidates, step:'confirm'});
+  await GraphView.open();
 }
 
 function confirmObjectives() {
@@ -359,7 +385,21 @@ function confirmObjectives() {
       state.locked = await post('/objectives/lock', { docId: state.docId, objectiveIds });
     }
     const practice = await post('/practice/generate', { sessionId: state.locked.sessionId });
-    Object.assign(state, { sessionId: practice.sessionId, questions: practice.questions, step: 'practice' });
+    Object.assign(state, { sessionId: practice.sessionId, questions: practice.questions,
+      missing: practice.missingObjectiveIds, step: 'practice', graphOpen: false });
+  });
+}
+
+function retryMissing() {
+  return runRequest('正在补出缺失题目…', async () => {
+    const currentId = state.questions[state.currentQ].questionId;
+    const data = await post('/practice/generate', { sessionId: state.sessionId });
+    if (data.missingObjectiveIds.length === state.missing.length) {
+      state.error = '这次没有新增通过复核的题目。已有作答已保留，可稍后再试。';
+    }
+    state.questions = data.questions;
+    state.missing = data.missingObjectiveIds;
+    state.currentQ = data.questions.findIndex(q => q.questionId === currentId);
   });
 }
 
@@ -386,7 +426,8 @@ app.addEventListener('change', event => {
     importMaterial(input.files[0]);
   } else if (input.type === 'checkbox') {
     state.candidates.find(item => item.id === input.dataset.id).selected = input.checked;
-    app.querySelector('[data-action="lock"]').disabled = !state.candidates.some(item => item.selected);
+    app.querySelectorAll('[data-action="lock"]').forEach(b => b.disabled = !state.candidates.some(item => item.selected));
+    if (state.graphOpen) GraphView.updateSelection();
   }
 });
 app.addEventListener('click', event => {
@@ -394,8 +435,14 @@ app.addEventListener('click', event => {
   if (!button || state.busy) return;
   const { action, id } = button.dataset;
   switch (action) {
+    case 'open-graph': runRequest('正在加载知识图谱…', () => GraphView.open(true)); break;
+    case 'close-graph': state.graphOpen = false; state.error = ''; render(); break;
     case 'import-sample': importMaterial(); break;
+    case 'existing':
+      runRequest('正在打开图谱…', () => openDocument(state.documents.find(d => d.docId === id)));
+      break;
     case 'lock': confirmObjectives(); break;
+    case 'retry-missing': retryMissing(); break;
     case 'hint':
       state.hints[id] = state.questions[state.currentQ].hint;
       state.usedHint[id] = true;
@@ -419,6 +466,17 @@ app.addEventListener('click', event => {
   }
 });
 render();
+if (location.protocol !== 'file:') {
+  api('/documents').then(docs => {
+    state.documents = docs;
+    if (docs.length && state.step === 'import' && !state.busy) render();
+  }).catch(() => {
+    if (state.step === 'import' && !state.busy) {
+      state.error = '暂时无法读取已入库的图谱，请检查本地服务。';
+      render();
+    }
+  });
+}
 </script>
 </body>
 </html>
