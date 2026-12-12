@@ -52,6 +52,38 @@ class WebPracticeTest(unittest.TestCase):
             'graphVersion': version or self.graph()['graphVersion'], 'status': status,
         })['graphVersion']
 
+    def test_workspace_serves_live_app_and_only_exposes_ai_availability(self):
+        page = self.client.get('/').text
+        for asset in ('styles.css', 'workspace.css', 'workspace.js', 'graph.css', 'graph.js'):
+            self.assertIn(f'"/{asset}"', page)
+            self.assertEqual(self.client.get('/' + asset).status_code, 200)
+        self.assertNotIn('prototype/js/', page)
+        self.assertEqual(self.client.get('/runtime').json(), {'aiEnabled': False})
+        provider = self.use_model()
+        self.assertEqual(self.client.get('/runtime').json(), {'aiEnabled': True})
+        self.assertFalse(provider.mock_calls)
+
+    def test_source_drawer_preserves_citation_offsets_and_document_scope(self):
+        doc, = self.client.get('/documents?details=true').json()
+        self.assertEqual(doc['docId'], self.doc)
+        self.assertNotIn('origin_path', doc)
+        data = self.client.get(f'/documents/{self.doc}/units').json()
+        self.assertEqual(data['graphVersion'], self.graph()['graphVersion'])
+        self.assertEqual(len(data['units']), doc['unitCount'])
+        ev = self.deadlock['evidence']
+        unit, = [u for u in data['units'] if u['unitId'] == ev['unitId']]
+        self.assertEqual(unit['sourceLocator'], ev['sourceLocator'])
+        self.assertEqual(unit['docVersion'], ev['docVersion'])
+        start, end = ev['charSpan']
+        self.assertEqual(unit['content'][start:end], SAMPLE_QUOTE)
+        other = self.client.post('/documents/import', files={
+            'file': ('notes.md', '## 调度\n\n进程必须遵守调度规则。'.encode(), 'text/markdown')
+        }).json()['docId']
+        units = self.client.get(f'/documents/{other}/units').json()['units']
+        self.assertTrue(units)
+        self.assertFalse(any(u['unitId'] == ev['unitId'] for u in units))
+        self.assertEqual(self.client.get('/documents/missing/units').status_code, 404)
+
     def test_graph_uses_document_surfaces_and_scope(self):
         graph = self.graph()
         nodes = {n['name']: n for n in graph['nodes']}
