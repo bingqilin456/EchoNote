@@ -13,6 +13,11 @@ from .splitter import SplitUnit
 BUILDER_VERSION = 'builder-v1.0'
 
 
+def find_doc_id(con: sqlite3.Connection, sha256: str) -> str | None:
+    row = con.execute('SELECT doc_id FROM source_doc WHERE sha256 = ?', (sha256,)).fetchone()
+    return row['doc_id'] if row else None
+
+
 def get_or_create_doc(
     con: sqlite3.Connection,
     *,
@@ -27,9 +32,9 @@ def get_or_create_doc(
     clean_version: str = 'clean-v0',
 ) -> tuple[str, bool]:
     """同内容重复导入直接复用 doc_id（幂等）。"""
-    existing = con.execute('SELECT doc_id FROM source_doc WHERE sha256 = ?', (sha256,)).fetchone()
+    existing = find_doc_id(con, sha256)
     if existing:
-        return existing['doc_id'], False
+        return existing, False
 
     doc_id = short_id('doc', sha256)
     con.execute(
@@ -185,7 +190,8 @@ def graph_digest(con: sqlite3.Connection, doc_id: str) -> tuple[str, dict[str, i
     lines += [f'p|{row["proposition_id"]}|{row["kind"]}|{row["statement"]}' for row in props]
 
     rels = con.execute(
-        'SELECT relation_id, rel_type, src_id, dst_id FROM relation WHERE doc_id = ? ORDER BY relation_id',
+        "SELECT relation_id, rel_type, src_id, dst_id FROM relation"
+        " WHERE doc_id = ? AND review_status <> 'rejected' ORDER BY relation_id",
         (doc_id,),
     ).fetchall()
     stats['relation'] = len(rels)
@@ -209,19 +215,34 @@ def create_graph_version(con: sqlite3.Connection, doc_id: str) -> tuple[str, boo
         "ORDER BY CAST(SUBSTR(graph_version, 4) AS INTEGER) DESC LIMIT 1",
         (doc_id,),
     ).fetchone()
-    index = 1
-    parent = None
-    if last:
-        parent = last['graph_version']
-        index = int(parent.split('-v')[1]) + 1
-    version = f'g-v{index}'
-    con.execute(
+    # 版本号是全库主键，父版本则只沿同一份材料追踪。
+    parent = last['graph_version'] if last else None
+    row = con.execute(
         'INSERT INTO graph_version (graph_version, doc_id, digest, builder_version, parent_version,'
-        ' stats_json, created_at) VALUES (?,?,?,?,?,?,?)',
-        (version, doc_id, digest, BUILDER_VERSION, parent, json.dumps(stats, ensure_ascii=False), now()),
-    )
+        " stats_json, created_at) SELECT 'g-v' || (COALESCE(MAX(CAST(SUBSTR(graph_version, 4) AS INTEGER)), 0) + 1),"
+        ' ?,?,?,?,?,? FROM graph_version WHERE true ON CONFLICT(doc_id, digest) DO NOTHING RETURNING graph_version',
+        (doc_id, digest, BUILDER_VERSION, parent, json.dumps(stats, ensure_ascii=False), now()),
+    ).fetchone()
     con.commit()
-    return version, True
+    if row is None:
+        return con.execute(
+            'SELECT graph_version FROM graph_version WHERE doc_id = ? AND digest = ?', (doc_id, digest),
+        ).fetchone()['graph_version'], False
+    return row['graph_version'], True
+
+
+def confirm_objective(con: sqlite3.Connection, proposition_id: str, operator: str) -> None:
+    updated = con.execute(
+        "UPDATE proposition SET review_status = 'approved', is_objective = 1 WHERE proposition_id = ?"
+        " AND (review_status = 'validated' OR (review_status = 'approved' AND is_objective = 0))",
+        (proposition_id,),
+    )
+    if updated.rowcount:
+        con.execute(
+            'INSERT INTO review_log (entity_kind, entity_id, action, operator, created_at)'
+            " VALUES ('proposition', ?, 'confirm', ?, ?)",
+            (proposition_id, operator, now()),
+        )
 
 
 def log_step(
@@ -231,13 +252,14 @@ def log_step(
     step: str,
     status: str,
     output: dict | None = None,
+    input_digest: str | None = None,
     error: str | None = None,
     duration_ms: int | None = None,
 ) -> None:
     con.execute(
-        'INSERT INTO build_log (doc_id, step, output_json, status, error, duration_ms, created_at)'
-        ' VALUES (?,?,?,?,?,?,?)',
-        (doc_id, step, json.dumps(output, ensure_ascii=False) if output else None,
+        'INSERT INTO build_log (doc_id, step, input_digest, output_json, status, error, duration_ms, created_at)'
+        ' VALUES (?,?,?,?,?,?,?,?)',
+        (doc_id, step, input_digest, json.dumps(output, ensure_ascii=False) if output else None,
          status, error, duration_ms, now()),
     )
     con.commit()

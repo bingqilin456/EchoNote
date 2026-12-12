@@ -12,8 +12,10 @@ import argparse
 import pathlib
 
 import json
+from contextlib import closing
 
 from . import clean, converters, db, repo
+from .learning_ai import PracticeAI
 from .pipeline import format_report, ingest_and_build
 
 DEFAULT_DB = pathlib.Path(__file__).resolve().parent.parent / 'echonote.db'
@@ -58,11 +60,18 @@ def _connect(db_path: str) -> 'db.sqlite3.Connection':
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    con = _connect(args.db)
-    report = ingest_and_build(
-        con, args.path, origin=args.origin or '', relations_path=args.relations,
-        provider=_provider(args),
-    )
+    try:
+        extractor = PracticeAI.from_env() if args.ai_graph else None
+        if args.ai_graph and extractor is None:
+            raise clean.CleanError('请配置 ECHONOTE_LLM_BASE_URL / ECHONOTE_LLM_API_KEY / ECHONOTE_LLM_MODEL')
+        with closing(_connect(args.db)) as con:
+            report = ingest_and_build(
+                con, args.path, origin=args.origin or '', relations_path=args.relations,
+                provider=_provider(args), graph_extractor=extractor,
+            )
+    except (clean.CleanError, converters.ConvertError) as exc:
+        print(f'建图失败：{exc}')
+        return 1
     print(format_report(report))
     return 0
 
@@ -94,7 +103,7 @@ def cmd_graph(args: argparse.Namespace) -> int:
         ' FROM relation r'
         ' JOIN concept cs ON cs.concept_id = r.src_id'
         ' JOIN concept cd ON cd.concept_id = r.dst_id'
-        ' WHERE r.doc_id = ? ORDER BY r.rel_type, cs.canonical_name',
+        " WHERE r.doc_id = ? AND r.review_status <> 'rejected' ORDER BY r.rel_type, cs.canonical_name",
         (doc['doc_id'],),
     ).fetchall()
     if not rows:
@@ -121,15 +130,7 @@ def cmd_confirm(args: argparse.Namespace) -> int:
     if row is None:
         print('没有待确认的命题（先 build）')
         return 1
-    con.execute(
-        "UPDATE proposition SET review_status = 'approved', is_objective = 1 WHERE proposition_id = ?",
-        (row['proposition_id'],),
-    )
-    con.execute(
-        "INSERT INTO review_log (entity_kind, entity_id, action, operator, created_at)"
-        " VALUES ('proposition', ?, 'confirm', ?, ?)",
-        (row['proposition_id'], args.operator, db.now()),
-    )
+    repo.confirm_objective(con, row['proposition_id'], args.operator)
     con.commit()
     print(f'已确认：{row["statement"]}')
     print(f'usable 命题数：{con.execute("SELECT COUNT(*) FROM usable_proposition").fetchone()[0]}')
@@ -158,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     p_build.add_argument('--instructions', default=None, help='清洗指令 JSON（模拟模型输出）')
     p_build.add_argument('--llm', dest='use_llm', action='store_true',
                         help='调用真实模型清洗（需 ECHONOTE_LLM_* 环境变量）')
+    p_build.add_argument('--ai-graph', action='store_true', help='用模型补充图谱候选（需 ECHONOTE_LLM_* 环境变量）')
     p_build.set_defaults(func=cmd_build)
 
     p_report = sub.add_parser('report', help='查看最近一份材料的统计')

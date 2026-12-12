@@ -1,0 +1,319 @@
+"""从人工确认的命题出题、判答，并用图谱原文校验每条批注。"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from uuid import uuid4
+
+from . import db, repo, validate
+from .clean import CleanError
+from .learning_ai import PracticeAI
+from .normalize import normalize_text
+
+
+class PracticeError(ValueError):
+    def __init__(self, message: str, status: int = 422):
+        super().__init__(message)
+        self.status = status
+
+
+def _graph_version(con: sqlite3.Connection, doc_id: str) -> str:
+    row = con.execute(
+        'SELECT graph_version FROM graph_version WHERE doc_id = ?'
+        ' ORDER BY CAST(SUBSTR(graph_version, 4) AS INTEGER) DESC LIMIT 1', (doc_id,),
+    ).fetchone()
+    if row is None:
+        raise PracticeError('找不到已建图的材料，请重新导入。', 404)
+    return row['graph_version']
+
+
+def _citation(row: sqlite3.Row) -> dict:
+    return {
+        'evidenceId': row['evidence_id'],
+        'unitId': row['unit_id'],
+        'quote': row['quote'],
+        'charSpan': [row['span_start'], row['span_end']],
+        'sourceLocator': json.loads(row['source_locator']),
+        'docVersion': row['doc_version'],
+        'context': row['content'],
+    }
+
+
+def list_candidates(con: sqlite3.Connection, doc_id: str) -> list[dict]:
+    _graph_version(con, doc_id)
+    rows = con.execute(
+        'SELECT p.proposition_id, p.statement, p.kind, p.evidence_type, p.review_status,'
+        ' e.*, u.source_locator, u.content'
+        ' FROM proposition p JOIN evidence e ON e.proposition_id = p.proposition_id'
+        ' JOIN knowledge_unit u ON u.unit_id = e.unit_id AND u.doc_id = p.doc_id'
+        " WHERE p.doc_id = ? AND p.review_status IN ('validated', 'approved')"
+        " AND p.duplicate_of IS NULL AND p.evidence_type = 'explicit' AND e.check_status = 'ok'"
+        ' ORDER BY u.order_index, e.span_start, p.proposition_id, e.evidence_id', (doc_id,),
+    )
+    candidates = {}
+    for row in rows:
+        objective_id = row['proposition_id']
+        if objective_id in candidates or row['statement'] not in row['quote']:
+            continue
+        if validate.check_evidence_row(con, row)[0] == 'ok':
+            candidates[objective_id] = {
+                'id': objective_id, 'label': row['statement'], 'kind': row['kind'],
+                'evidenceType': row['evidence_type'], 'reviewStatus': row['review_status'],
+                'evidence': _citation(row),
+            }
+    return list(candidates.values())
+
+
+def lock_objectives(con: sqlite3.Connection, doc_id: str, objective_ids: list[str]) -> dict:
+    if not objective_ids or len(set(objective_ids)) != len(objective_ids):
+        raise PracticeError('请至少选择一个复习重点，同一条重点只能选择一次。')
+
+    with con:
+        con.execute('BEGIN IMMEDIATE')
+        version = _graph_version(con, doc_id)
+        available = {item['id']: item for item in list_candidates(con, doc_id)}
+        if any(objective_id not in available for objective_id in objective_ids):
+            raise PracticeError('所选重点不属于这份材料，或其原文证据已失效。')
+        selected = [available[objective_id] for objective_id in objective_ids]
+        for objective in selected:
+            repo.confirm_objective(con, objective['id'], 'web')
+        session_id = uuid4().hex
+        con.execute(
+            'INSERT INTO practice_session (session_id, doc_id, graph_version, objectives_json, created_at)'
+            ' VALUES (?,?,?,?,?)', (session_id, doc_id, version, json.dumps(selected, ensure_ascii=False), db.now()),
+        )
+    return {'sessionId': session_id, 'graphVersion': version, 'objectiveIds': objective_ids}
+
+
+DEADLOCK_STATEMENT = '系统发生死锁必须同时满足四个必要条件：互斥、占有并等待、非抢占以及循环等待。'
+DEADLOCK_TERMS = {
+    '互斥': '互斥', '互斥条件': '互斥',
+    '占有并等待': '占有并等待', '持有并等待': '占有并等待', '请求并保持': '占有并等待',
+    '请求与保持': '占有并等待', '占有且等待': '占有并等待',
+    '非抢占': '非抢占', '不可抢占': '非抢占', '不可剥夺': '非抢占', '不剥夺': '非抢占',
+    '循环等待': '循环等待', '环路等待': '循环等待', '环形等待': '循环等待',
+}
+DEADLOCK_POINTS = tuple(dict.fromkeys(DEADLOCK_TERMS.values()))
+
+
+def _make_prompt(objective: dict, position: int) -> dict:
+    statement = objective['label']
+    if statement == DEADLOCK_STATEMENT:
+        return {
+            'stem': '系统发生死锁必须同时满足哪四个必要条件？请逐项列出。',
+            'hint': '分别回想资源访问、持有资源时的请求、资源能否被抢占，以及等待关系。',
+            'expected': '、'.join(DEADLOCK_POINTS), 'rule': 'deadlock_conditions',
+        }
+
+    sentence = statement.rstrip('。！？；.!?;')
+    split = re.search(r'[：:，,；;](?=[^：:，,；;]{5,}$)', sentence)
+    if split:
+        offset = split.end()
+        prefix, expected = sentence[:offset], sentence[offset:].strip()
+        if expected not in prefix:
+            return {
+                'stem': f'请补全这条笔记：{prefix}【　　】',
+                'hint': '回想原句中紧接上半句的内容。', 'expected': expected, 'rule': 'cloze',
+            }
+    headings = objective['evidence']['sourceLocator'].get('heading_path', [])
+    topic = ' / '.join(headings[-2:]) or '本份材料'
+    return {
+        'stem': f'请回忆「{topic}」中你确认的第 {position} 条重点，写出完整陈述。',
+        'hint': '回想命题中提到的条件、原因或区别。', 'expected': sentence, 'rule': 'cloze',
+    }
+
+
+def _session(con: sqlite3.Connection, session_id: str) -> sqlite3.Row:
+    session = con.execute('SELECT * FROM practice_session WHERE session_id = ?', (session_id,)).fetchone()
+    if session is None:
+        raise PracticeError('找不到练习会话。', 404)
+    return session
+
+
+def _questions(con: sqlite3.Connection, session_id: str) -> list[sqlite3.Row]:
+    return con.execute(
+        'SELECT * FROM practice_question WHERE session_id = ? ORDER BY position', (session_id,),
+    ).fetchall()
+
+
+def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = None) -> dict:
+    session = _session(con, session_id)
+    questions = _questions(con, session_id)
+    if not questions:
+        objectives = json.loads(session['objectives_json'])
+        _check_objective_evidence(con, session['doc_id'], objectives)
+        try:
+            drafts = ai.generate(objectives) if ai else {}
+        except CleanError as exc:
+            raise PracticeError('AI 未能为本次重点生成有原文依据的题目，请重试。', 503) from exc
+        with con:
+            con.execute('BEGIN IMMEDIATE')
+            questions = _questions(con, session_id)
+            if not questions:
+                _check_objective_evidence(con, session['doc_id'], objectives)
+                for position, objective in enumerate(objectives, start=1):
+                    prompt = drafts[objective['id']] if ai else _make_prompt(objective, position)
+                    prompt['objective'] = objective
+                    con.execute(
+                        'INSERT INTO practice_question (question_id, session_id, position, prompt_json) VALUES (?,?,?,?)',
+                        (uuid4().hex, session_id, position, json.dumps(prompt, ensure_ascii=False)),
+                    )
+                questions = _questions(con, session_id)
+
+    public = []
+    for row in questions:
+        prompt = json.loads(row['prompt_json'])
+        public.append({
+            'questionId': row['question_id'], 'objectiveId': prompt['objective']['id'],
+            'type': prompt['objective']['kind'], 'stem': prompt['stem'], 'hint': prompt['hint'],
+            'origin': prompt.get('origin', 'rules'),
+        })
+    return {'sessionId': session_id, 'graphVersion': session['graph_version'], 'questions': public}
+
+
+def _check_objective_evidence(con: sqlite3.Connection, doc_id: str, objectives: list[dict]) -> None:
+    if any(_verified_citation(con, doc_id, objective) is None for objective in objectives):
+        raise PracticeError('已确认重点的原文证据失效，请返回重新导入。', 409)
+
+
+def _verified_citation(con: sqlite3.Connection, doc_id: str, objective: dict) -> dict | None:
+    snapshot = objective['evidence']
+    row = con.execute(
+        'SELECT e.*, u.source_locator, u.content FROM usable_proposition p'
+        ' JOIN evidence e ON e.proposition_id = p.proposition_id'
+        ' JOIN knowledge_unit u ON u.unit_id = e.unit_id AND u.doc_id = p.doc_id'
+        " WHERE p.doc_id = ? AND p.proposition_id = ? AND p.statement = ?"
+        " AND p.is_objective = 1 AND p.duplicate_of IS NULL AND e.evidence_id = ? AND e.check_status = 'ok'",
+        (doc_id, objective['id'], objective['label'], snapshot['evidenceId']),
+    ).fetchone()
+    if row and validate.check_evidence_row(con, row)[0] == 'ok' and _citation(row) == snapshot:
+        return snapshot
+    return None
+
+
+def _compare(prompt: dict, answer: str) -> tuple[str, str]:
+    answer = normalize_text(answer).rstrip('。！？；.!?;')
+    if prompt['rule'] == 'deadlock_conditions':
+        if re.fullmatch(r'(?:只要|只需|仅需)(?:满足)?互斥(?:就|便|即)(?:一定|必然)?(?:会)?(?:发生|产生)死锁', answer):
+            return 'incorrect', '回答把互斥当成了足以产生死锁的条件。原文要求四个必要条件同时成立。'
+        answer = re.sub(
+            r'^(?:(?:系统)?发生死锁必须同时满足|死锁的)?(?:四个)?必要条件(?:是|为|包括|[：:])\s*[：:]?\s*',
+            '', answer,
+        )
+        answer = re.sub(r'(?:^|\n)\s*[1-4][.、）)]\s*', '\n', answer).strip()
+        parts = [part.strip() for part in re.split(r'\s*(?:[、，,；;及\n]|以及|和)\s*', answer)]
+        if parts and all(part in DEADLOCK_TERMS for part in parts):
+            stated = {DEADLOCK_TERMS[part] for part in parts}
+            missing = [point for point in DEADLOCK_POINTS if point not in stated]
+            if missing:
+                return 'partially_correct', f'已写出 {len(stated)} 个条件，还缺少{"、".join(missing)}。'
+            return 'correct', '回答列出了原文要求同时满足的四个必要条件。'
+    elif answer in (prompt['expected'], prompt['objective']['label'].rstrip('。！？；.!?;')):
+        return 'correct', '回答与已确认的原文一致。'
+    return 'unanswerable', '当前规则无法可靠判断这段回答。请对照已校验的原文自行核对。'
+
+
+def _question(con: sqlite3.Connection, question_id: str) -> sqlite3.Row:
+    row = con.execute(
+        'SELECT q.*, s.doc_id, s.graph_version FROM practice_question q'
+        ' JOIN practice_session s ON s.session_id = q.session_id WHERE q.question_id = ?', (question_id,),
+    ).fetchone()
+    if row is None:
+        raise PracticeError('找不到这道题。', 404)
+    return row
+
+
+def _invalid_citation(reason: str) -> dict:
+    return {
+        'verdict': 'unanswerable', 'supportStatus': 'uncertain', 'state': 'citation_invalid',
+        'citations': [], 'reason': reason,
+    }
+
+
+def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None) -> dict:
+    points = prompt.get('referencePoints') or [prompt['expected']]
+    if ai:
+        try:
+            assessment = ai.assess(prompt, points, evidence, text)
+        except CleanError as exc:
+            raise PracticeError('AI 判答暂时不可用，本次回答尚未提交，请重试。', 503) from exc
+        verdict, reason = assessment.verdict, assessment.reason
+        if verdict != 'unanswerable' and assessment.source_id != evidence['evidenceId']:
+            return _invalid_citation('模型批注未引用该题已确认的原文，本题无法判定。')
+    else:
+        if prompt.get('origin') == 'ai':
+            raise PracticeError('这道 AI 题需要模型判答。请恢复模型配置后重试。', 503)
+        verdict, reason = _compare(prompt, text)
+    states = {
+        'correct': 'filled_correct', 'partially_correct': 'filled_partial',
+        'incorrect': 'filled_incorrect', 'unanswerable': 'support_uncertain',
+    }
+    return {
+        'verdict': verdict, 'reason': reason, 'state': states[verdict], 'citations': [evidence],
+        'supportStatus': 'uncertain' if verdict == 'unanswerable' else 'supported',
+        'referencePoints': points,
+    }
+
+
+def submit(
+    con: sqlite3.Connection, question_id: str, text: str, skipped: bool, used_hint: bool,
+    ai: PracticeAI | None = None,
+) -> dict:
+    if not skipped and not text.strip():
+        raise PracticeError('请先输入回答，或选择跳过。')
+    row = _question(con, question_id)
+    if row['grade_json'] is not None:
+        return json.loads(row['grade_json'])
+    prompt = json.loads(row['prompt_json'])
+    objective = prompt['objective']
+    result = {
+        'questionId': question_id, 'propositionId': objective['id'], 'graphVersion': row['graph_version'],
+        'skipped': skipped, 'usedHint': used_hint, 'verdict': 'unanswerable', 'supportStatus': 'uncertain',
+        'citations': [], 'reason': '本题已跳过，留待复习。', 'state': 'objective_unfilled',
+    }
+    evidence = None
+    if not skipped:
+        evidence = _verified_citation(con, row['doc_id'], objective)
+        result['origin'] = 'ai' if ai else 'rules'
+        if evidence is None:
+            result.update(_invalid_citation('原文证据已失效，本题无法判定。'))
+        else:
+            result.update(_feedback(prompt, evidence, text, ai))
+
+    with con:
+        con.execute('BEGIN IMMEDIATE')
+        row = _question(con, question_id)
+        if row['grade_json'] is not None:
+            return json.loads(row['grade_json'])
+        if evidence is not None and _verified_citation(con, row['doc_id'], objective) is None:
+            result.pop('referencePoints', None)
+            result.update(_invalid_citation('原文证据已失效，本题无法判定。'))
+        con.execute(
+            'UPDATE practice_question SET answer_text = ?, grade_json = ? WHERE question_id = ?',
+            ('' if skipped else text, json.dumps(result, ensure_ascii=False), question_id),
+        )
+    return result
+
+
+def review(con: sqlite3.Connection, session_id: str) -> dict:
+    session = _session(con, session_id)
+    objectives = json.loads(session['objectives_json'])
+    questions = _questions(con, session_id)
+    counts = dict.fromkeys(('correct', 'partially_correct', 'incorrect', 'unanswerable', 'skipped'), 0)
+    states = {}
+    for question in questions:
+        objective_id = json.loads(question['prompt_json'])['objective']['id']
+        grade = json.loads(question['grade_json']) if question['grade_json'] else None
+        states[objective_id] = grade['state'] if grade else 'objective_unfilled'
+        if grade:
+            counts['skipped' if grade['skipped'] else grade['verdict']] += 1
+    return {
+        'sessionId': session_id, 'graphVersion': session['graph_version'], 'counts': counts,
+        'coveredObjectives': len(questions), 'totalObjectives': len(objectives),
+        'items': [
+            {'objectiveId': obj['id'], 'label': obj['label'], 'state': states.get(obj['id'], 'objective_not_generated')}
+            for obj in objectives
+        ],
+    }

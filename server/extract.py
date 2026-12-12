@@ -1,8 +1,6 @@
-"""S2 / S3 / S4 抽取（规则占位实现）。
+"""S2 / S3 / S4 规则抽取。
 
-**这不是最终方案。** 计划书要求这三步由支持结构化输出的中文大模型完成；
-本文件先把**输出契约**定死，用确定性规则跑通全链路，等模型接入时只替换本模块，
-`pipeline` / `validate` / `repo` 一行都不用改。
+确定性规则为离线模式和 AI 抽取提供稳定的候选与输出契约。
 
 输出契约（与模型 JSON 对齐）：
   概念   canonical_name + 若干个 (unit_index, surface, start, end)
@@ -20,7 +18,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-# 操作系统领域的种子术语（规则实现用；模型接入后由模型自行给出）
+from .validate import causal_evidence_error
+
+# 操作系统领域的种子术语，AI 模式会在此基础上补充概念。
 SEED_TERMS = [
     '进程', '线程', '临界资源', '临界区', '互斥', '信号量', 'P 操作', 'V 操作',
     '阻塞态', '就绪态', '运行态', '死锁', '饥饿', '循环等待', '占有并等待',
@@ -219,7 +219,7 @@ def extract(unit_texts: list[str]) -> ExtractionResult:
             for match in _CAUSES.finditer(sentence):
                 a = _resolve_concept(match.group('src'), concept_index)
                 b = _resolve_concept(match.group('dst'), concept_index)
-                if a and b:
+                if a and b and not causal_evidence_error(sentence):
                     add('CAUSES', a, b, unit_index, sentence, s_start, s_end)
 
     return result

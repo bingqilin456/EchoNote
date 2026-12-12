@@ -216,6 +216,11 @@ class FixtureProvider:
         return CleanResult.coerce(payload)
 
 
+class _NoModelRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class OpenAICompatibleProvider:
     """接任意 OpenAI 兼容接口（/chat/completions）。密钥走环境变量，不写进代码。"""
 
@@ -228,28 +233,22 @@ class OpenAICompatibleProvider:
         self.timeout = timeout
 
     @classmethod
-    def from_env(cls) -> 'OpenAICompatibleProvider':
+    def from_env(cls, *, timeout: int = 60) -> 'OpenAICompatibleProvider':
         import os
 
-        base = os.environ.get('ECHONOTE_LLM_BASE_URL')
-        key = os.environ.get('ECHONOTE_LLM_API_KEY')
-        model = os.environ.get('ECHONOTE_LLM_MODEL')
+        base = os.environ.get('ECHONOTE_LLM_BASE_URL', '').strip()
+        key = os.environ.get('ECHONOTE_LLM_API_KEY', '').strip()
+        model = os.environ.get('ECHONOTE_LLM_MODEL', '').strip()
         if not (base and key and model):
             raise CleanError(
                 '未配置模型接口：需要 ECHONOTE_LLM_BASE_URL / ECHONOTE_LLM_API_KEY / ECHONOTE_LLM_MODEL'
             )
-        return cls(base_url=base, api_key=key, model=model)
+        return cls(base_url=base, api_key=key, model=model, timeout=timeout)
 
-    def classify(self, doc: Document) -> CleanResult:
+    def complete(self, messages: list[dict], **options) -> str:
         body = json.dumps({
-            'model': self.model,
-            'temperature': 0,
-            'messages': [
-                {'role': 'system', 'content': build_prompt(doc, sections='system')},
-                {'role': 'user', 'content': build_prompt(doc, sections='user')},
-            ],
+            'model': self.model, 'temperature': 0, 'messages': messages, **options,
         }).encode('utf-8')
-
         request = urllib.request.Request(
             f'{self.base_url}/chat/completions',
             data=body,
@@ -258,13 +257,22 @@ class OpenAICompatibleProvider:
             method='POST',
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            opener = urllib.request.build_opener(_NoModelRedirect())
+            with opener.open(request, timeout=self.timeout) as response:
                 payload = json.loads(response.read().decode('utf-8'))
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise CleanError(f'模型调用失败：{exc}') from exc
+            choice = payload['choices'][0]
+            content = choice['message']['content']
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError) as exc:
+            raise CleanError('模型接口未返回可用回复') from exc
+        if not isinstance(content, str) or not content.strip() or choice.get('finish_reason') in {'length', 'content_filter'}:
+            raise CleanError('模型回复为空或未完成')
+        return content
 
-        content = payload['choices'][0]['message']['content']
-        return parse_instructions(content)
+    def classify(self, doc: Document) -> CleanResult:
+        return parse_instructions(self.complete([
+            {'role': 'system', 'content': build_prompt(doc, sections='system')},
+            {'role': 'user', 'content': build_prompt(doc, sections='user')},
+        ]))
 
 
 def parse_instructions(content: str) -> CleanResult:

@@ -5,12 +5,14 @@ from __future__ import annotations
 import pathlib
 import sqlite3
 
+from .validate import quarantine_invalid_relations
+
 SCHEMA_PATH = pathlib.Path(__file__).with_name('schema.sql')
 
 
-def connect(db_path: str | pathlib.Path) -> sqlite3.Connection:
+def connect(db_path: str | pathlib.Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
     """打开连接并强制外键约束。"""
-    con = sqlite3.connect(str(db_path))
+    con = sqlite3.connect(str(db_path), check_same_thread=check_same_thread)
     con.row_factory = sqlite3.Row
     con.execute('PRAGMA foreign_keys = ON')
     return con
@@ -19,6 +21,7 @@ def connect(db_path: str | pathlib.Path) -> sqlite3.Connection:
 def init_db(con: sqlite3.Connection) -> None:
     """执行 schema.sql 建表建视图，并尝试建立 FTS5 trigram 索引。"""
     con.executescript(SCHEMA_PATH.read_text(encoding='utf-8'))
+    quarantine_invalid_relations(con)
 
     # FTS5 trigram 需要较新的 SQLite；不可用时不阻塞主流程（关键词检索是后续环节）
     try:

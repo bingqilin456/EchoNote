@@ -14,6 +14,7 @@ import sqlite3
 from . import mapping
 from .db import now, short_id
 from .splitter import SplitUnit
+from .validate import causal_evidence_error, part_of_evidence_error
 
 
 def load_json(path: str | pathlib.Path) -> dict:
@@ -75,6 +76,12 @@ def import_relations(
         located = locate_quote(units, quote, adapted.get('unit_hint'))
         if located is None:
             skipped.append({'src': src_name, 'dst': dst_name, 'reason': '引文在材料里找不到，拒绝落库'})
+            continue
+        if rel_type == 'CAUSES' and (reason := causal_evidence_error(quote)):
+            skipped.append({'src': src_name, 'dst': dst_name, 'reason': reason})
+            continue
+        if rel_type == 'PART_OF' and (reason := part_of_evidence_error(quote, src_name, dst_name)):
+            skipped.append({'src': src_name, 'dst': dst_name, 'reason': reason})
             continue
 
         unit_index, start, end = located

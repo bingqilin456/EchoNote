@@ -1,7 +1,27 @@
-import streamlit as st
-import requests
+import os
 
-API_BASE = "http://127.0.0.1:8000"
+import requests
+import streamlit as st
+
+API_BASE = os.environ.get("ECHONOTE_API_URL", "http://127.0.0.1:8000").rstrip("/")
+VERDICTS = {
+    "correct": "正确",
+    "partially_correct": "部分正确",
+    "incorrect": "错误",
+    "unanswerable": "无法判定",
+    "skipped": "已跳过",
+}
+
+
+def api(method, path, *, timeout=30, **kwargs):
+    response = requests.request(method, f"{API_BASE}{path}", timeout=timeout, **kwargs)
+    if not response.ok:
+        try:
+            detail = response.json().get("detail")
+        except ValueError:
+            detail = None
+        raise ValueError(detail or f"请求失败（{response.status_code}）")
+    return response.json()
 
 # ================= 状态初始化 =================
 if "step" not in st.session_state:
@@ -32,38 +52,38 @@ with st.sidebar:
         st.rerun()
 
 # ================= 页面 1：导入 =================
+def import_material(uploaded_file=None):
+    with st.spinner("正在解析材料并建图…"):
+        try:
+            if uploaded_file is None:
+                document = api("POST", "/documents/import-sample", timeout=120)
+            else:
+                files = {"file": (uploaded_file.name, uploaded_file.getvalue())}
+                document = api("POST", "/documents/import", files=files, timeout=120)
+            doc_id = document["docId"]
+            st.session_state.candidates = api("GET", f"/documents/{doc_id}/candidates")
+            st.session_state.doc_id = doc_id
+            st.session_state.step = "confirm"
+            st.rerun()
+        except (ValueError, requests.RequestException) as exc:
+            st.error(f"导入失败：{exc}")
+
+
 def page_import():
     st.header("1. 导入复习材料")
-    st.write("优先 Markdown，其次文本型 PDF。")
-    
-    uploaded_file = st.file_uploader("选择文件", type=["md", "markdown", "pdf", "txt"])
-    
-    if uploaded_file is not None:
-        if st.button("开始解析并导入"):
-            with st.spinner("甲正在切分与抽取候选..."):
-                try:
-                    files = {"file": (uploaded_file.name, uploaded_file.getvalue())}
-                    # 注意：上传文件不要自己设 Content-Type
-                    res = requests.post(f"{API_BASE}/documents/import", files=files, timeout=30)
-                    res.raise_for_status()
-                    data = res.json()
-                    
-                    st.session_state.doc_id = data["docId"]
-                    
-                    # 直接去拉候选
-                    cand_res = requests.get(f"{API_BASE}/documents/{st.session_state.doc_id}/candidates")
-                    cand_res.raise_for_status()
-                    st.session_state.candidates = cand_res.json()
-                    
-                    st.session_state.step = "confirm"
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"导入失败：{e}")
+    uploaded_file = st.file_uploader("选择文件", type=["md", "markdown", "pdf", "txt", "docx", "pptx"])
+    if st.button("开始解析并导入", disabled=uploaded_file is None):
+        import_material(uploaded_file)
+    if st.button("导入操作系统样例", type="primary"):
+        import_material()
 
 # ================= 页面 2：确认 =================
 def page_confirm():
     st.header("2. 确认本次复习重点")
-    st.write("AI 给的是候选；只有你确认的，才会进入出题。")
+    st.write("勾选要练习的知识点。每个重点都会生成一道题。")
+    if not st.session_state.candidates:
+        st.info("这份材料没有可出题的命题，请重新导入或使用操作系统样例。")
+        return
     
     selected_ids = []
     
@@ -73,49 +93,32 @@ def page_confirm():
             st.caption(f"原文证据：{c['evidence']['quote']}")
             
             # 勾选逻辑
-            is_selected = st.checkbox("设为本次重点", value=c["selected"], key=f"chk_{c['id']}")
+            is_selected = st.checkbox("设为本次重点", key=f"chk_{c['id']}")
             if is_selected:
                 selected_ids.append(c["id"])
                 
-            # 停用逻辑（演示用，可以改成按钮）
-            if st.button("停用此条", key=f"rej_{c['id']}"):
-                st.warning("这里应该调用甲的 PATCH 接口，演示略过。")
-
     if st.button("锁定目标并生成练习", type="primary"):
         if not selected_ids:
             st.error("至少勾选一个重点")
             return
             
-        with st.spinner("正在锁定目标并让乙出题..."):
+        with st.spinner("正在确认重点并生成练习…"):
             try:
-                # 1. 调甲锁定
-                lock_res = requests.post(
-                    f"{API_BASE}/objectives/lock", 
-                    json={"docId": st.session_state.doc_id, "objectiveIds": selected_ids}
+                locked = st.session_state.locked
+                if locked is None or locked["objectiveIds"] != selected_ids:
+                    locked = api("POST", "/objectives/lock", json={
+                        "docId": st.session_state.doc_id, "objectiveIds": selected_ids,
+                    })
+                    st.session_state.locked = locked
+                practice = api(
+                    "POST", "/practice/generate", json={"sessionId": locked["sessionId"]}, timeout=120,
                 )
-                lock_res.raise_for_status()
-                st.session_state.locked = lock_res.json()
-                
-                # 2. 调乙生成
-                gen_res = requests.post(
-                    f"{API_BASE}/practice/generate",
-                    json={
-                        "docId": st.session_state.doc_id,
-                        "graphVersion": st.session_state.locked["graphVersion"],
-                        "objectiveIds": st.session_state.locked["objectiveIds"]
-                    },
-                    timeout=60 # 生成可能很慢，设长一点
-                )
-                gen_res.raise_for_status()
-                data = gen_res.json()
-                
-                # 兼容返回数组或对象
-                st.session_state.questions = data if isinstance(data, list) else data.get("questions", [])
+                st.session_state.questions = practice["questions"]
                 st.session_state.current_q = 0
                 st.session_state.step = "practice"
                 st.rerun()
-            except Exception as e:
-                st.error(f"生成失败：{e}")
+            except (ValueError, requests.RequestException) as exc:
+                st.error(f"生成失败：{exc}")
 
 # ================= 页面 3：练习 =================
 def page_practice():
@@ -126,40 +129,49 @@ def page_practice():
         return
         
     q = qs[st.session_state.current_q]
+    qid = q["questionId"]
+    hint_key = f"hint_{qid}"
     st.progress((st.session_state.current_q + 1) / len(qs))
     
     st.subheader(f"题目类型：{q['type']}")
+    st.caption("AI 出题" if q.get("origin") == "ai" else "本地规则出题")
     st.info(q["stem"])
     
     # 如果这道题还没判答
-    if q["questionId"] not in st.session_state.grades:
-        answer = st.text_area("你的回答：", placeholder="先自己作答...")
+    if qid not in st.session_state.grades:
+        answer = st.text_area("你的回答", key=f"answer_{qid}", placeholder="先自己作答", max_chars=10000)
         
         col1, col2, col3 = st.columns(3)
         with col1:
-            if st.button("给点方向") and q.get("hintAvailable"):
-                # 这里为了演示，直接写死，真实应调接口
-                st.warning("提示：想想必要条件和充分条件的区别。")
+            if q["hint"] and st.button("给点方向"):
+                st.session_state[hint_key] = True
         with col2:
             if st.button("跳过"):
-                submit_answer(q["questionId"], answer="", skipped=True)
+                submit_answer(qid, answer="", skipped=True)
         with col3:
             if st.button("提交回答", type="primary"):
                 if not answer.strip():
                     st.error("写点内容或点跳过")
                 else:
-                    submit_answer(q["questionId"], answer=answer, skipped=False)
+                    submit_answer(qid, answer=answer, skipped=False)
+        if st.session_state.get(hint_key):
+            st.info(q["hint"])
                     
     else:
         # 已经判答了，展示结果
-        g = st.session_state.grades[q["questionId"]]
-        st.success(f"判定结果：{g['verdict']}")
-        st.write(f"**理由：** {g['reason']}")
-        if g.get('errorPoint'):
-            st.error(f"错误点：{g['errorPoint']}")
-        if g.get('citations'):
-            for cite in g['citations']:
-                st.info(f"原文证据：“{cite['quote']}”")
+        g = st.session_state.grades[qid]
+        if g.get("origin") == "ai":
+            st.caption("AI 批注")
+        st.subheader(VERDICTS["skipped" if g["skipped"] else g["verdict"]])
+        st.write(g["reason"])
+        for cite in g["citations"]:
+            st.info(f"原文证据：“{cite['quote']}”")
+            locator = cite["sourceLocator"]
+            start, end = cite["charSpan"]
+            with st.expander("查看原文段落"):
+                st.caption(" / ".join(locator.get("heading_path", [])))
+                st.caption(f"单元版本 {cite['docVersion']} · 字符区间 [{start}, {end})")
+                st.text(cite["context"])
                 
         # 展示参考答案（只有判答完才有）
         if g.get('referencePoints'):
@@ -177,31 +189,25 @@ def page_practice():
                 finish_practice()
 
 def submit_answer(qid, answer, skipped):
-    with st.spinner("乙正在判答..."):
+    with st.spinner("正在核对答案与原文…"):
         try:
-            res = requests.post(
-                f"{API_BASE}/questions/{qid}/answer",
-                json={"text": answer, "usedHint": False, "skipped": skipped},
-                timeout=30
+            st.session_state.grades[qid] = api(
+                "POST", f"/questions/{qid}/answer",
+                json={"text": answer, "usedHint": st.session_state.get(f"hint_{qid}", False), "skipped": skipped},
             )
-            res.raise_for_status()
-            st.session_state.grades[qid] = res.json()
             st.rerun()
-        except Exception as e:
-            st.error(f"提交失败：{e}")
+        except (ValueError, requests.RequestException) as exc:
+            st.error(f"提交失败：{exc}")
 
 def finish_practice():
     with st.spinner("生成复盘数据..."):
         try:
-            # 这里假设 sessionId 就是 docId 或者随便生成一个
-            sid = "s-" + st.session_state.doc_id 
-            res = requests.get(f"{API_BASE}/sessions/{sid}/review")
-            res.raise_for_status()
-            st.session_state.review = res.json()
+            sid = st.session_state.locked["sessionId"]
+            st.session_state.review = api("GET", f"/sessions/{sid}/review")
             st.session_state.step = "review"
             st.rerun()
-        except Exception as e:
-            st.error(f"复盘失败：{e}")
+        except (ValueError, requests.RequestException) as exc:
+            st.error(f"复盘失败：{exc}")
 
 # ================= 页面 4：复盘 =================
 def page_review():
@@ -216,7 +222,7 @@ def page_review():
     
     # 统计图表
     counts = r["counts"]
-    st.bar_chart(counts)
+    st.bar_chart({"结果": [VERDICTS[key] for key in counts], "题数": list(counts.values())}, x="结果", y="题数")
     
     st.subheader("知识点明细")
     for item in r["items"]:
@@ -225,6 +231,8 @@ def page_review():
             st.success(f"✅ {item['label']}")
         elif item["state"] == "filled_incorrect":
             st.error(f"❌ {item['label']}")
+        elif item["state"] == "filled_partial":
+            st.warning(f"部分正确 · {item['label']}")
         else:
             st.info(f"⏸️ {item['label']} (待复习/无法判定)")
 

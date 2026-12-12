@@ -110,6 +110,31 @@ class TestCharSpan(GraphTestCase):
 
 
 class TestQuoteImport(GraphTestCase):
+    def test_access_does_not_establish_membership(self):
+        doc = self._make_doc()
+        child = self._make_concept(doc, '临界区')
+        parent = self._make_concept(doc, '临界资源')
+        text = '进程中访问临界资源的那段代码称为临界区。'
+        unit = splitter.SplitUnit(unit_id=self._make_unit(doc, text), order_index=1, heading_path='', content=text)
+        result = candidates.import_relations(self.con, doc, [unit], [
+            {'src': '临界区', 'dst': '临界资源', 'rel_type': 'PART_OF', 'quote': text},
+        ])
+        self.assertEqual(result['imported'], 0)
+        self.assertIn('归属', result['skipped'][0]['reason'])
+        self.con.execute(
+            'INSERT INTO evidence (evidence_id,unit_id,quote,span_start,span_end,doc_version,check_status,created_at)'
+            " VALUES ('e1',?,?,0,?,1,'ok',?)", (unit.unit_id, text, len(text), db.now()),
+        )
+        ident = self._make_relation(doc, 'PART_OF', child, parent, 'e1')
+        row = self.con.execute('SELECT * FROM relation WHERE relation_id=?', (ident,)).fetchone()
+        self.assertFalse(validate.check_relation_row(self.con, row)[0])
+        db.init_db(self.con)
+        self.assertEqual(self.con.execute('SELECT review_status FROM relation').fetchone()[0], 'rejected')
+        self.con.execute("UPDATE relation SET review_status = 'approved' WHERE relation_id = ?", (ident,))
+        db.init_db(self.con)
+        self.assertEqual(self.con.execute('SELECT review_status FROM relation').fetchone()[0], 'approved')
+        self.assertFalse(validate.part_of_evidence_error('模块属于系统，模块还会访问系统。', '模块', '系统'))
+
     def test_relation_with_missing_quote_is_rejected(self) -> None:
         doc_id = self._make_doc()
         units = [splitter.SplitUnit(
@@ -247,7 +272,10 @@ class TestPipelineEndToEnd(unittest.TestCase):
         self.assertEqual(stats['evidence'], stats['evidence_ok'], '所有证据都应定位成功')
         self.assertEqual(stats['surface'], stats['surface_ok'], '所有原文写法都应定位成功')
         self.assertEqual(report['promoted']['part_of_cycles'], [])
-        self.assertEqual(len(report['relation_import']['skipped']), 1, '反例应被拒收')
+        skipped = report['relation_import']['skipped']
+        self.assertEqual(len(skipped), 2)
+        self.assertTrue(any('必要条件' in row['reason'] for row in skipped))
+        self.assertTrue(any('引文在材料里找不到' in row['reason'] for row in skipped))
         self.assertEqual(stats['usable_proposition'], 0, '未人工确认前不应有可用命题')
 
     def test_rebuild_is_idempotent(self) -> None:
