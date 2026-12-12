@@ -193,6 +193,95 @@ class WebPracticeTest(unittest.TestCase):
             approved = con.execute('SELECT proposition_id FROM usable_proposition').fetchall()
             self.assertEqual({row[0] for row in approved}, {self.deadlock['id'], second['id']})
 
+    def test_history_survives_restart_and_never_grades_on_read(self):
+        other = self.candidates[0]['id']
+        session = self.lock(self.deadlock['id'], other)
+        url = f'/sessions/{session}'
+        self.assertEqual(self.client.get(url).json()['questions'], [])
+        first, pending = self.generate(session)
+        answer = '互斥、循环等待'
+        grade = self.post(f"/questions/{first['questionId']}/answer", {'text': answer, 'usedHint': True})
+        # 在本测试独占的临时库中模拟功能上线前的表结构，再重新启动。
+        with closing(db.connect(self.database)) as con, con:
+            con.execute('DROP TABLE practice_retry')
+        provider = self.use_model()
+        row, = self.client.get('/sessions').json()
+        self.assertEqual((row['sessionId'], row['docId'], row['total'], row['generated'], row['answered']),
+                         (session, self.doc, 2, 2, 1))
+        self.assertNotIn(answer, str(row))
+        completed, remaining = self.client.get(url).json()['questions']
+        self.assertEqual(completed, {**first, 'grade': grade, 'answer': answer})
+        self.assertEqual(remaining, pending)
+        self.assertEqual(self.client.post(url + '/retry').status_code, 409)
+        self.assertEqual(self.client.get('/sessions/missing').status_code, 404)
+        self.assertEqual(self.client.post('/sessions/missing/retry').status_code, 404)
+        provider.complete.assert_not_called()
+
+    def test_retry_filters_grades_and_compares_by_objective_after_submission(self):
+        good, skipped, uncertain = self.candidates[:3]
+        session = self.lock(good['id'], self.deadlock['id'], skipped['id'], uncertain['id'])
+        url = f'/sessions/{session}'
+        a, b, c, d = self.generate(session)
+        self.post(f"/questions/{a['questionId']}/answer", {'text': good['label']})
+        answer = '只要互斥就一定会发生死锁'
+        grade = self.post(f"/questions/{b['questionId']}/answer", {'text': answer})
+        self.post(f"/questions/{c['questionId']}/answer", {'skipped': True})
+        self.post(f"/questions/{d['questionId']}/answer", {'text': '不确定'})
+        original = self.client.get(url).json()
+        expected = [self.deadlock['id'], skipped['id']]
+        self.assertEqual(self.client.get(url + '/review').json()['retryObjectiveIds'], expected)
+        child = self.post(url + '/retry')
+        self.assertEqual(child['objectiveIds'], expected)
+        child_url = '/sessions/' + child['sessionId']
+        first, second = self.generate(child['sessionId'])
+        self.assertNotEqual(first['questionId'], b['questionId'])
+        data = self.client.get(child_url).json()
+        self.assertEqual(data['parentId'], session)
+        self.assertEqual(data['questions'], [first, second])
+        self.assertNotIn(answer, str(data))
+        self.assertNotIn(SAMPLE_QUOTE, self.client.get(child_url + '/review').text)
+        self.post(f"/questions/{first['questionId']}/answer", {'text': SAMPLE_QUOTE})
+        new, pending = self.client.get(child_url).json()['questions']
+        self.assertEqual(new['grade']['verdict'], 'correct')
+        self.assertEqual(new['previous'], {'stem': b['stem'], 'answer': answer, 'grade': grade})
+        self.assertNotIn('previous', pending)
+        self.post(f"/questions/{second['questionId']}/answer", {'text': skipped['label']})
+        self.assertEqual(self.client.post(child_url + '/retry').status_code, 409)
+        self.assertEqual(self.client.get(url).json(), original)
+        self.assertEqual([s['sessionId'] for s in self.client.get('/sessions').json()], [child['sessionId'], session])
+
+    def test_retry_refuses_stale_evidence_without_damaging_replay(self):
+        session = self.lock(self.deadlock['id'])
+        q, = self.generate(session)
+        self.post(f"/questions/{q['questionId']}/answer", {'text': '互斥'})
+        url = f'/sessions/{session}'
+        saved = self.client.get(url).json()
+        with closing(db.connect(self.database)) as con, con:
+            con.execute("UPDATE evidence SET quote = '失效' WHERE evidence_id = ?",
+                        (self.deadlock['evidence']['evidenceId'],))
+        self.assertEqual(self.client.post(url + '/retry').status_code, 409)
+        self.assertEqual(len(self.client.get('/sessions').json()), 1)
+        self.assertEqual(self.client.get(url).json(), saved)
+
+    def test_ai_retry_requires_a_new_stem_and_sends_no_previous_answer(self):
+        session = self.lock(self.deadlock['id'])
+        q, = self.generate(session)
+        self.post(f"/questions/{q['questionId']}/answer", {'text': '占有并等待，互斥'})
+        child = self.post(f'/sessions/{session}/retry')['sessionId']
+        provider = self.use_model()
+        draft = json.loads(self.model_question('互斥', '占有并等待', '非抢占', '循环等待'))
+        draft['questions'][0]['stem'] = q['stem']
+        provider.complete.side_effect = [json.dumps(draft), json.dumps(draft)]
+        self.assertEqual(self.client.post('/practice/generate', json={'sessionId': child}).status_code, 503)
+        self.assertEqual(self.client.get(f'/sessions/{child}').json()['missingObjectiveIds'], [q['objectiveId']])
+        provider.complete.side_effect = [self.model_question('互斥', '占有并等待', '非抢占', '循环等待'),
+                                         self.accept_model_question()]
+        new, = self.generate(child)
+        self.assertNotEqual(new['stem'], q['stem'])
+        data = json.loads(provider.complete.call_args_list[0].args[0][1]['content'])
+        self.assertEqual(data['重点'][0]['上轮题干'], q['stem'])
+        self.assertNotIn('占有并等待，互斥', str(data))
+
     def test_partial_wrong_and_ambiguous_answers(self):
         for answer, verdict in [
             (SAMPLE_QUOTE, 'correct'),
@@ -364,6 +453,12 @@ class WebPracticeTest(unittest.TestCase):
         review = self.client.get(f'/sessions/{session}/review').json()
         self.assertEqual((review['coveredObjectives'], review['totalObjectives']), (1, 2))
         self.assertEqual(review['items'][0]['state'], 'objective_not_generated')
+        self.assertEqual(review['retryObjectiveIds'], [self.deadlock['id']])
+        history, = self.client.get('/sessions').json()
+        self.assertEqual((history['total'], history['generated'], history['answered']), (2, 1, 1))
+        replay = self.client.get(f'/sessions/{session}').json()
+        self.assertEqual(replay['missingObjectiveIds'], [key])
+        self.assertEqual(replay['questions'][0]['grade'], saved)
         provider.complete.side_effect = [draft, json.dumps({'acceptedObjectiveIds': [key]})]
         new, old = self.generate(session)
         self.assertNotIn('页表', str(new))
@@ -372,6 +467,8 @@ class WebPracticeTest(unittest.TestCase):
         retry = json.loads(provider.complete.call_args_list[-2].args[0][1]['content'])
         self.assertEqual([q['id'] for q in retry['重点']], [key])
         self.assertEqual(self.generate(session), [new, old])
+        replay = self.client.get(f'/sessions/{session}').json()
+        self.assertEqual(replay['questions'], [new, {**old, 'answer': '', 'grade': saved}])
 
     def test_condition_prompt_does_not_require_repeating_result(self):
         self.assertEqual(_criteria('任务在什么情况下会主动放弃处理器并进入阻塞态？',

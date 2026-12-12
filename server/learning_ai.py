@@ -162,7 +162,13 @@ class PracticeAI:
             '已确认关系': obj.get('relations', []),
         } for obj in pending.values()]
         instruction = QUESTION_PROMPT
-        if retry:
+        for row in rows:
+            previous = pending[row['id']].get('previousStem')
+            if previous:
+                row['上轮题干'] = previous
+        if any('上轮题干' in row for row in rows):
+            instruction += '\n这是再练。保持原考点和范围，换个问法，不要照抄上轮题干或加入新条件。'
+        elif retry:
             instruction += '\n前次未通过复核。换一个问法，只问一项可直接从原句摘录的事实，不追问机制或理由。'
         output = self._json(instruction, {'重点': rows}, max_tokens=2400)
         drafts = output.get('questions')
@@ -173,7 +179,13 @@ class PracticeAI:
             if not isinstance(item, dict) or not isinstance(item.get('objectiveId'), str):
                 continue
             key = item['objectiveId']
-            if key in pending and (prompt := _verified_question(item, pending[key]['evidence']['quote'])):
+            if key not in pending:
+                continue
+            previous = pending[key].get('previousStem')
+            if previous and isinstance(item.get('stem'), str):
+                if re.sub(r'[\W_]', '', previous) == re.sub(r'[\W_]', '', item['stem']):
+                    continue
+            if prompt := _verified_question(item, pending[key]['evidence']['quote']):
                 grounded[key] = prompt
         if not grounded:
             return {}

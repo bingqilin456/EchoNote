@@ -264,3 +264,10 @@ CREATE TABLE IF NOT EXISTS practice_question (
   grade_json  TEXT,
   UNIQUE (session_id, position)
 );
+
+-- 旧会话无需迁移。再练保留独立的题目、作答和批注。
+CREATE TABLE IF NOT EXISTS practice_retry (
+  session_id TEXT PRIMARY KEY REFERENCES practice_session(session_id) ON DELETE CASCADE,
+  parent_id  TEXT NOT NULL REFERENCES practice_session(session_id) ON DELETE CASCADE,
+  CHECK (session_id <> parent_id)
+);
