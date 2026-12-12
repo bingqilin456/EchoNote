@@ -30,28 +30,102 @@ def graph_version(con: sqlite3.Connection, doc_id: str) -> str:
 
 
 def list_candidates(con: sqlite3.Connection, doc_id: str) -> list[dict]:
-    graph_version(con, doc_id)
+    version = graph_version(con, doc_id)
     rows = con.execute(
         'SELECT p.proposition_id, p.statement, p.kind, p.evidence_type, p.review_status,'
-        ' e.*, u.source_locator, u.content'
+        ' e.*, u.source_locator, u.content, r.previous_id'
         ' FROM proposition p JOIN evidence e ON e.proposition_id = p.proposition_id'
         ' JOIN knowledge_unit u ON u.unit_id = e.unit_id AND u.doc_id = p.doc_id'
+        ' JOIN source_doc d ON d.doc_id = p.doc_id AND d.doc_version = u.doc_version'
+        ' LEFT JOIN proposition_revision r ON r.current_id = p.proposition_id'
         " WHERE p.doc_id = ? AND p.review_status IN ('validated', 'approved')"
+        " AND u.quality <> 'unusable' AND NOT EXISTS"
+        " (SELECT 1 FROM proposition_revision h WHERE h.previous_id = p.proposition_id)"
         " AND p.duplicate_of IS NULL AND p.evidence_type = 'explicit' AND e.check_status = 'ok'"
         ' ORDER BY u.order_index, e.span_start, p.proposition_id, e.evidence_id', (doc_id,),
     )
     candidates = {}
     for row in rows:
         objective_id = row['proposition_id']
-        if objective_id in candidates or row['statement'] not in row['quote']:
+        if objective_id in candidates or (not row['previous_id'] and row['statement'] not in row['quote']):
             continue
         if validate.check_evidence_row(con, row)[0] == 'ok':
             candidates[objective_id] = {
                 'id': objective_id, 'label': row['statement'], 'kind': row['kind'],
+                'graphVersion': version, 'edited': bool(row['previous_id']),
                 'evidenceType': row['evidence_type'], 'reviewStatus': row['review_status'],
                 'evidence': graph.citation(row),
             }
     return list(candidates.values())
+
+
+def edit_objective(con: sqlite3.Connection, doc_id: str, objective_id: str, *, version: str,
+                   evidence_id: str, statement: str, quote: str, kind: str, ai: PracticeAI | None) -> dict:
+    def current():
+        if graph_version(con, doc_id) != version:
+            raise PracticeError('图谱已更新，请重新打开材料后再编辑。', 409)
+        items = list_candidates(con, doc_id)
+        target = next((obj for obj in items if obj['id'] == objective_id), None)
+        if not target or target['evidence']['evidenceId'] != evidence_id:
+            raise PracticeError('重点或原文已更新，请重新打开材料。', 409)
+        if any(obj['id'] != objective_id and obj['label'] == statement for obj in items):
+            raise PracticeError('材料中已有相同重点，请直接选择该条。')
+        return target
+
+    statement, quote = statement.strip(), quote.strip()
+    before = current()
+    ev = before['evidence']
+    context = ev['context']
+    if not statement or not quote or not re.search(r'\w', statement):
+        raise PracticeError('请填写重点和对应的原文。')
+    if (statement, quote, kind) == (before['label'], ev['quote'], before['kind']):
+        return before
+    # 服务端根据原段落重新定位，不接受客户端指定的偏移或跨段引用。
+    left, right = ev['charSpan']
+    start = left if quote == ev['quote'] else context.find(quote)
+    end = start + len(quote)
+    if start < 0 or start >= right or end <= left or (quote != ev['quote'] and context.find(quote, start + 1) >= 0):
+        raise PracticeError('引文须是原段落中可唯一定位的连续原话，并与当前引文重叠。')
+    if ai:
+        try:
+            supported = ai.check_edit(statement, quote, context)
+        except CleanError as exc:
+            raise PracticeError('暂时无法核对修改，原重点未改变，请重试。', 503) from exc
+        if not supported:
+            raise PracticeError('引文不足以支持修改后的重点，请核对条件、否定词和因果方向。')
+    elif statement != quote or (start and context[start - 1] not in '。！？；\n') or (
+        end < len(context) and context[end - 1] not in '。！？；' and context[end] not in '。！？；\n'
+    ):
+        raise PracticeError('本地规则模式下请使用完整原句，并保持重点与引文一致。改写需启用 AI。')
+
+    with con:
+        con.execute('BEGIN IMMEDIATE')
+        if current() != before:
+            raise PracticeError('核对期间重点或原文发生了变化，请刷新重试。', 409)
+        new_id = db.short_id('p', doc_id, objective_id, kind, statement, quote)
+        new_ev = db.short_id('e', new_id, ev['unitId'], start, end, quote)
+        con.execute(
+            "INSERT INTO proposition (proposition_id,doc_id,statement,kind,review_status,created_at)"
+            " VALUES (?,?,?,?,'candidate',?)", (new_id, doc_id, statement, kind, db.now()),
+        )
+        con.execute(
+            "INSERT INTO evidence (evidence_id,unit_id,proposition_id,quote,span_start,span_end,doc_version,created_at)"
+            " VALUES (?,?,?,?,?,?,?,?)", (new_ev, ev['unitId'], new_id, quote, start, end, ev['docVersion'], db.now()),
+        )
+        row = con.execute('SELECT * FROM evidence WHERE evidence_id=?', (new_ev,)).fetchone()
+        if validate.check_evidence_row(con, row)[0] != 'ok':
+            raise PracticeError('修改后的引文未通过原文核验。', 409)
+        con.execute("UPDATE evidence SET check_status='ok' WHERE evidence_id=?", (new_ev,))
+        con.execute("UPDATE proposition SET review_status='validated' WHERE proposition_id=?", (new_id,))
+        con.execute('INSERT INTO proposition_revision (previous_id,current_id) VALUES (?,?)', (objective_id, new_id))
+        con.execute(
+            "INSERT INTO review_log (entity_kind,entity_id,action,before_json,after_json,operator,created_at)"
+            " VALUES ('proposition',?,'edit',?,?,'web',?)",
+            (objective_id, json.dumps({'id': objective_id, 'evidenceId': evidence_id}),
+             json.dumps({'id': new_id, 'evidenceId': new_ev}), db.now()),
+        )
+        repo.create_graph_version(con, doc_id, commit=False)
+        return next(o for o in list_candidates(con, doc_id) if o['id'] == new_id)
 
 
 def lock_objectives(con: sqlite3.Connection, doc_id: str, objective_ids: list[str]) -> dict:
@@ -94,7 +168,8 @@ DEADLOCK_POINTS = tuple(dict.fromkeys(DEADLOCK_TERMS.values()))
 
 
 def _make_prompt(objective: dict, position: int) -> dict:
-    statement = objective['label']
+    # 本地填空题使用可逐字定位的引文，避免将之前经 AI 复核的改写当成原话。
+    statement = objective['evidence']['quote'] if objective.get('edited') else objective['label']
     if statement == DEADLOCK_STATEMENT:
         return {
             'stem': '系统发生死锁必须同时满足哪四个必要条件？请逐项列出。',
@@ -165,6 +240,9 @@ def retry(con: sqlite3.Connection, session_id: str) -> dict:
                 weak.append(json.loads(row['prompt_json'])['objective'])
         if not weak:
             raise PracticeError('这轮没有答错、部分正确或跳过的题目。', 409)
+        if any(con.execute('SELECT 1 FROM proposition_revision WHERE previous_id=?', (obj['id'],)).fetchone()
+               for obj in weak):
+            raise PracticeError('本轮有重点已被修订，请从材料中重新勾选新版重点。旧记录可继续回看。', 409)
         if any(_verified_citation(con, session['doc_id'], obj) is None for obj in weak):
             raise PracticeError('重点的原文已变化，请重新确认重点。', 409)
         locked = _lock(con, session['doc_id'], [obj['id'] for obj in weak])
@@ -316,7 +394,7 @@ def _invalid_citation(reason: str) -> dict:
     }
 
 
-def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None, supplements: dict) -> dict:
+def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None, supplements: dict, audit: dict) -> dict:
     points = prompt.get('referencePoints') or [prompt['expected']]
     citations = [evidence]
     if ai:
@@ -325,11 +403,28 @@ def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None, su
         except CleanError as exc:
             raise PracticeError('AI 判答暂时不可用，本次回答尚未提交，请重试。', 503) from exc
         verdict, reason = assessment.verdict, assessment.reason
-        if verdict != 'unanswerable' and assessment.source_id != evidence['evidenceId']:
+        audit.update(verdict=verdict, reason=reason, sourceId=assessment.source_id, supportIds=assessment.support_ids)
+        if verdict == 'unanswerable':
+            return {
+                'verdict': verdict, 'supportStatus': 'uncertain', 'state': 'support_uncertain',
+                'reason': '当前回答与原文不足以作出可靠判定，本题不计为答错。', 'citations': [evidence],
+            }
+        if assessment.source_id != evidence['evidenceId']:
             return _invalid_citation('模型批注未引用该题已确认的原文，本题无法判定。')
         if any(key not in supplements for key in assessment.support_ids):
             return _invalid_citation('模型批注使用了未经确认的关联引文，本题无法判定。')
         citations.extend(supplements[key] for key in assessment.support_ids)
+        try:
+            check = ai.review_support(prompt['stem'], text, assessment, citations)
+        except CleanError as exc:
+            raise PracticeError('证据复核暂时不可用，回答尚未提交，请重试。', 503) from exc
+        audit.update(review=check.status, reviewReason=check.reason)
+        if check.status != 'supported':
+            return {
+                'verdict': 'unanswerable', 'supportStatus': check.status, 'state': 'support_uncertain',
+                'reason': '原文未能充分支持这次批注，已暂缓判定，不计为答错。请对照原文核对。',
+                'citations': [evidence],
+            }
     else:
         if prompt.get('origin') == 'ai':
             raise PracticeError('这道 AI 题需要模型判答。请恢复模型配置后重试。', 503)
@@ -362,6 +457,7 @@ def submit(
         'citations': [], 'reason': '本题已跳过，留待复习。', 'state': 'objective_unfilled',
     }
     evidence = None
+    audit = {}
     if not skipped:
         evidence = _verified_citation(con, row['doc_id'], objective)
         result['origin'] = 'ai' if ai else 'rules'
@@ -371,7 +467,7 @@ def submit(
             supplements = {}
             if ai and objective.get('relations'):
                 supplements = graph.Graph(con, row['doc_id'], [objective]).supplements(objective)
-            result.update(_feedback(prompt, evidence, text, ai, supplements))
+            result.update(_feedback(prompt, evidence, text, ai, supplements, audit))
 
     with con:
         con.execute('BEGIN IMMEDIATE')
@@ -385,6 +481,12 @@ def submit(
         if invalid:
             result.pop('referencePoints', None)
             result.update(_invalid_citation('原文证据已失效，本题无法判定。'))
+        if audit:
+            audit['finalState'] = result['state']
+            con.execute('INSERT INTO practice_check (question_id, check_json, created_at) VALUES (?,?,?)',
+                        (question_id, json.dumps(audit, ensure_ascii=False), db.now()))
+            if audit.get('review') == 'supported' and not invalid:
+                result['evidenceReviewed'] = True
         con.execute(
             'UPDATE practice_question SET answer_text = ?, grade_json = ? WHERE question_id = ?',
             ('' if skipped else text, json.dumps(result, ensure_ascii=False), question_id),

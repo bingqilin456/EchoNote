@@ -84,6 +84,11 @@
   .study .filters {display:flex; gap:8px; flex-wrap:wrap; margin-top:20px}
   .filters button[aria-pressed=true] {background:#eaf2ff; border-color:#a7c2e8; color:#164c94}
   .session-home {margin-left:auto; color:#24558b; background:white}
+  .editor label {display:block; font-size:14px; margin:16px 0 6px; font-weight:600}
+  .editor select {max-width:100%; padding:7px 12px; border:1px solid #c7d7e8; border-radius:6px}
+  .editor textarea {line-height:1.65; font-size:15px}
+  .edit-link {margin:5px 0; color:#21568a; background:#f3f8fe; border-color:#d6e3f0}
+  .candidate-list .revised {border-left:3px solid #218650; padding-left:12px; background:#f6fcf8}
   .study .summary {font-weight:500; font-size:14px; line-height:1.65; margin:4px 0 6px}
   .study .summary details {font-weight:400}
   @media (max-width:500px) {
@@ -106,6 +111,7 @@ const state = {
   docId: null,
   docName: '',
   candidates: [],
+  editor: null, revisedId: '',
   documents: [],
   sessions: [], filterDoc: '', historyLimit: 5,
   createdAt: '', parentId: null, allResults: false,
@@ -140,7 +146,7 @@ function badge(kind, value) {
   const text = {
     explicit: '有明确原文', validated: '待确认', approved: '已确认',
     correct: '正确', partially_correct: '部分正确', incorrect: '错误',
-    unanswerable: '无法判定', supported: '原文支持', uncertain: '待核对', skipped: '已跳过',
+    unanswerable: '无法判定', supported: '原文支持', unsupported:'证据不支持', uncertain: '待核对', skipped: '已跳过',
   }[value] || value;
   return `<span class="badge ${color}" title="${esc(kind)}: ${esc(value)}">${esc(text)}</span>`;
 }
@@ -214,7 +220,7 @@ function gradeHtml(g, answer) {
   return `<div class="grade">
     <div class="row">${badge('verdict', verdict)}
       ${g.skipped ? '' : badge('support', g.supportStatus)}
-      <span class="muted">${g.origin === 'ai' ? 'AI 批注' : ''}${g.usedHint ? ' · 用过提示' : ''}</span>
+      <span class="muted">${g.evidenceReviewed ? 'AI 批注 · 已复核证据' : g.origin === 'ai' ? 'AI 批注' : ''}${g.usedHint ? ' · 用过提示' : ''}</span>
     </div>
     ${g.skipped ? '' : `<h4>我的回答</h4><p class="answer">${esc(answer)}</p>`}
     <p>${esc(g.reason)}</p>
@@ -256,8 +262,53 @@ function renderImport() {
 }
 
 /* ========== 页面：确认 ========== */
+function editButton(c) {
+  return `<button class="edit-link" data-action="edit" data-id="${esc(c.id)}">编辑重点</button>`;
+}
+
+function renderEditor() {
+  const e = state.editor;
+  const c = state.candidates.find(item => item.id === e.id);
+  return `<section class="card study editor">
+    <div class="bar"><h2>编辑重点</h2><button data-action="cancel-edit">取消编辑</button></div>
+    <p class="muted">保存后需重新勾选。之前的练习和批注会保留。</p>
+    <h3>原文段落</h3>
+    <p class="source-context">${esc(c.evidence.context)}</p>
+    <label for="edit-quote">引用原文</label>
+    <textarea id="edit-quote" rows="3" maxlength="8000" data-edit="quote">${esc(e.quote)}</textarea>
+    <p class="muted">可调整原引文的范围，请保留同一段中连续的原话。</p>
+    <label for="edit-statement">重点内容</label>
+    <textarea id="edit-statement" rows="3" maxlength="4000" data-edit="statement">${esc(e.statement)}</textarea>
+    <button data-action="use-quote">使用引文作为重点</button>
+    <p class="muted">启用 AI 后可用自己的话改写。请保留原文的条件、范围和否定词。</p>
+    <label for="edit-kind">练习类型</label>
+    <select id="edit-kind" data-edit="kind">
+      ${Object.entries({boundary:'定义与条件', cause:'原因与结果', contrast:'辨析'}).map(([k,v]) =>
+        `<option value="${k}" ${k === e.kind ? 'selected' : ''}>${v}</option>`).join('')}
+    </select>
+    <div class="row"><button class="primary" data-action="save-edit">校验并保存</button>
+      <button data-action="cancel-edit">取消编辑</button></div>
+  </section>`;
+}
+
+function saveEdit() {
+  const {id, ...payload} = state.editor;
+  return runRequest('正在核对重点和原文…', async () => {
+    const revised = await post(`/documents/${state.docId}/candidates/${id}/edit`, payload);
+    const index = state.candidates.findIndex(c => c.id === id);
+    if (revised.id !== id) {
+      state.candidates[index] = revised;
+      for (const c of state.candidates) c.graphVersion = revised.graphVersion;
+      state.revisedId = revised.id;
+    }
+    state.editor = null;
+    state.graphOpen = false;
+  }).then(() => document.getElementById('updated-focus')?.scrollIntoView({block:'center'}));
+}
+
 function renderConfirm() {
   const items = state.candidates;
+  if (state.editor) return renderEditor();
   if (state.graphOpen) return GraphView.html();
   return `<section class="card">
     <h2>2. 确认本次复习重点</h2>
@@ -271,7 +322,7 @@ function renderConfirm() {
     ${items.length ? '' : '<p>这份材料没有可出题的命题，请换一份材料，或试试操作系统样例。</p>'}
     <ul class="candidate-list">
       ${items.map(c => `
-        <li>
+        <li ${state.revisedId === c.id ? 'class="revised" id="updated-focus"' : ''}>
           <label>
             <input type="checkbox" data-id="${esc(c.id)}" ${c.selected ? 'checked' : ''} />
             <span>${esc(c.label)}</span>
@@ -279,6 +330,9 @@ function renderConfirm() {
           <div class="meta">
             ${badge('evidence', c.evidenceType)}
             ${badge('review', c.reviewStatus)}
+            ${editButton(c)}
+            ${c.edited ? '<span class="muted">已编辑</span>' : ''}
+            ${state.revisedId === c.id ? '<span class="state green">校验通过，请重新勾选此重点</span>' : ''}
           </div>
           ${evidenceHtml(c.evidence)}
         </li>
@@ -402,7 +456,7 @@ function renderReview() {
 
 /* ========== 主渲染 ========== */
 function render() {
-  document.getElementById('app').classList.toggle('exploring', state.graphOpen);
+  document.getElementById('app').classList.toggle('exploring', state.graphOpen && !state.editor);
   const page = {
     import: renderImport,
     confirm: renderConfirm,
@@ -565,6 +619,7 @@ function submitAnswer(id, skipped) {
 
 const app = document.getElementById('app');
 app.addEventListener('input', event => {
+  if (event.target.dataset.edit) state.editor[event.target.dataset.edit] = event.target.value;
   if (event.target.id === 'answerBox') {
     const id = event.target.dataset.qid;
     state.drafts[id] = event.target.value;
@@ -590,6 +645,18 @@ app.addEventListener('click', event => {
   if (!button || state.busy) return;
   const { action, id } = button.dataset;
   switch (action) {
+    case 'edit': {
+      const c = state.candidates.find(item => item.id === id);
+      state.editor = {id, statement:c.label, kind:c.kind, quote:c.evidence.quote,
+        graphVersion:c.graphVersion, evidenceId:c.evidence.evidenceId};
+      state.revisedId = state.error = '';
+      render();
+      window.scrollTo(0,0);
+      break;
+    }
+    case 'cancel-edit': state.editor = null; state.error = ''; render(); break;
+    case 'use-quote': state.editor.statement = state.editor.quote; render(); break;
+    case 'save-edit': saveEdit(); break;
     case 'resume': runRequest('正在读取学习记录…', () => loadSession(id)); break;
     case 'more-history': state.historyLimit += 5; render(); break;
     case 'pending':

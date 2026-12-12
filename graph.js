@@ -163,7 +163,8 @@ const GraphView = (() => {
       const input = isReview() ? (item ? `<strong class="state ${STATE_COLOR[item.state]}">${STATE_LABEL[item.state]}</strong>` : '<small>本次未练习</small>')
         : `<input type="checkbox" data-id="${esc(c.id)}" ${c.selected ? 'checked' : ''}>`;
       return `<div class="g-target"><label>${input}<span>${esc(c.label)}</span></label>
-        <details><summary>定位原文</summary>${evidenceHtml(c.evidence)}</details></div>`;
+        <details><summary>定位原文</summary>${evidenceHtml(c.evidence)}</details>
+        ${isReview() ? '' : editButton(c)}</div>`;
     }).join('');
   }
 
@@ -303,7 +304,10 @@ const GraphView = (() => {
       }
       case 'decide':
         interact(async () => {
-          await post(endpoint() + '/relations/' + encodeURIComponent(key) + '/review', {graphVersion:version,status:value});
+          const saved = await post(endpoint() + '/relations/' + encodeURIComponent(key) + '/review', {graphVersion:version,status:value});
+          for (const c of state.candidates) {
+            if (c.graphVersion === version) c.graphVersion = saved.graphVersion;
+          }
           state.locked = null;
           await load();
           if (search) search = await lookup({q:query});

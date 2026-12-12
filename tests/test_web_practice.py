@@ -282,6 +282,76 @@ class WebPracticeTest(unittest.TestCase):
         self.assertEqual(data['重点'][0]['上轮题干'], q['stem'])
         self.assertNotIn('占有并等待，互斥', str(data))
 
+    def test_edit_is_versioned_and_needs_fresh_confirmation(self):
+        old = self.deadlock
+        session = self.lock(old['id'])
+        q, = self.generate(session)
+        url = f"/documents/{self.doc}/candidates/{old['id']}/edit"
+        payload = dict(graphVersion=old['graphVersion'], statement=SAMPLE_QUOTE, quote=SAMPLE_QUOTE,
+                       evidenceId=old['evidence']['evidenceId'], kind='cause')
+        self.assertEqual(self.client.post(url, json={**payload, 'quote':'不存在的原话'}).status_code, 422)
+        self.assertEqual(self.client.post(url, json={**payload, 'evidenceId':'foreign'}).status_code, 409)
+        revised = self.post(url, payload)
+        self.assertNotEqual(old['id'], revised['id'])
+        self.assertNotEqual(old['graphVersion'], revised['graphVersion'])
+        self.assertEqual(revised['reviewStatus'], 'validated')
+        self.assertEqual(self.client.post(url, json=payload).status_code, 409)
+        self.assertEqual(self.client.post('/objectives/lock', json={
+            'docId':self.doc, 'objectiveIds':[old['id']]}).status_code, 422)
+        with closing(db.connect(self.database)) as con:
+            self.assertFalse(con.execute('SELECT 1 FROM usable_proposition WHERE proposition_id=?',
+                                         (revised['id'],)).fetchone())
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM review_log WHERE action='edit'").fetchone()[0], 1)
+        grade = self.post(f"/questions/{q['questionId']}/answer", {'text': SAMPLE_QUOTE})
+        self.assertEqual(grade['citations'], [old['evidence']])
+        self.assertEqual(self.generate(self.lock(revised['id']))[0]['type'], 'cause')
+
+    def test_edit_relocates_quote_and_rechecks_evidence_after_model_call(self):
+        old = self.deadlock
+        url = f"/documents/{self.doc}/candidates/{old['id']}/edit"
+        quote = '互斥是产生死锁的必要条件之一。' + SAMPLE_QUOTE
+        payload = dict(graphVersion=old['graphVersion'], statement=quote, quote=quote,
+                       evidenceId=old['evidence']['evidenceId'], kind='boundary')
+        self.assertEqual(self.client.post(url, json={**payload, 'statement':'截断原句'}).status_code, 422)
+        new = self.post(url, payload)
+        ev = new['evidence']
+        self.assertEqual(ev['context'][slice(*ev['charSpan'])], quote)
+        self.assertNotEqual(ev['charSpan'], old['evidence']['charSpan'])
+        provider = self.use_model()
+
+        def change_source(*args, **kwargs):
+            with closing(db.connect(self.database)) as con, con:
+                con.execute("UPDATE evidence SET quote='已改变' WHERE evidence_id=?", (ev['evidenceId'],))
+            return '{"supported":true}'
+
+        provider.complete.side_effect = change_source
+        payload.update(graphVersion=new['graphVersion'], evidenceId=ev['evidenceId'], kind='cause')
+        response = self.client.post(f"/documents/{self.doc}/candidates/{new['id']}/edit", json=payload)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.graph()['graphVersion'], new['graphVersion'])
+
+    def test_edit_rejects_misleading_paraphrase_and_uses_checked_text(self):
+        provider = self.use_model()
+        old = self.deadlock
+        url = f"/documents/{self.doc}/candidates/{old['id']}/edit"
+        payload = dict(graphVersion=old['graphVersion'], statement='只要互斥就会死锁', quote=SAMPLE_QUOTE,
+                       evidenceId=old['evidence']['evidenceId'], kind='boundary')
+        provider.complete.side_effect = ['{"supported":false}', CleanError('timeout'), '{"supported":true}']
+        self.assertEqual(self.client.post(url, json=payload).status_code, 422)
+        self.assertEqual(self.client.post(url, json=payload).status_code, 503)
+        self.assertEqual(self.graph()['graphVersion'], old['graphVersion'])
+        payload['statement'] = '死锁要求互斥、占有并等待、非抢占和循环等待同时成立。'
+        new = self.post(url, payload)
+        self.assertEqual(new['label'], payload['statement'])
+        self.assertEqual(new['evidence']['quote'], SAMPLE_QUOTE)
+        provider.complete.side_effect = [
+            self.model_question(SAMPLE_QUOTE).replace(old['id'],new['id']),
+            self.accept_model_question().replace(old['id'],new['id']),
+        ]
+        self.generate(self.lock(new['id']))
+        data = json.loads(provider.complete.call_args_list[-2].args[0][1]['content'])['重点'][0]
+        self.assertEqual((data['人工重点'],data['引文']), (new['label'], SAMPLE_QUOTE))
+
     def test_partial_wrong_and_ambiguous_answers(self):
         for answer, verdict in [
             (SAMPLE_QUOTE, 'correct'),
@@ -341,6 +411,10 @@ class WebPracticeTest(unittest.TestCase):
     def accept_model_question(self):
         return json.dumps({'acceptedObjectiveIds': [self.deadlock['id']]})
 
+    def support_check(self, status='supported', source=None):
+        return json.dumps({'sourceId': source or self.deadlock['evidence']['evidenceId'],
+                           'status': status, 'reason': '复核了原文和学生陈述。'})
+
     def test_ai_uses_confirmed_graph_and_publishes_verdict_with_exact_quote(self):
         provider = self.use_model()
         points = ['互斥', '占有并等待', '非抢占', '循环等待']
@@ -351,6 +425,7 @@ class WebPracticeTest(unittest.TestCase):
                 'checks': [{'status': 'miss'}] * len(points), 'contradiction': True,
                 'reason': '回答把互斥当成充分条件。', 'sourceId': self.deadlock['evidence']['evidenceId'],
             }, ensure_ascii=False),
+            self.support_check(),
         ]
         session = self.lock(self.deadlock['id'])
         question, = self.generate(session)
@@ -367,7 +442,60 @@ class WebPracticeTest(unittest.TestCase):
         start, end = cite['charSpan']
         self.assertEqual(cite['context'][start:end], SAMPLE_QUOTE)
         self.assertEqual(self.post(url, {'text': '新答案'}), grade)
-        self.assertEqual(provider.complete.call_count, 3)
+        self.assertEqual(provider.complete.call_count, 4)
+        self.assertTrue(grade['evidenceReviewed'])
+        check = json.loads(provider.complete.call_args.args[0][1]['content'])
+        self.assertEqual(check['主原文']['text'], SAMPLE_QUOTE)
+        self.assertEqual(check['学生原答'], '列得出四条，但只要互斥就会死锁。')
+        self.assertEqual(check['待审判定'], 'incorrect')
+
+    def test_review_blocks_unjustified_grades_and_keeps_diagnostics_private(self):
+        provider = self.use_model()
+        initial = json.dumps({
+            'checks':[{'status':'hit','quote':'互斥'}], 'contradiction':False,
+            'reason':'只要互斥就必然死锁，完全正确。', 'sourceId':self.deadlock['evidence']['evidenceId'],
+        })
+        for reply, status in [(self.support_check('unsupported'), 'unsupported'),
+                              (self.support_check('uncertain'), 'uncertain'),
+                              (self.support_check(source='wrong'), 'uncertain'), ('{}', 'uncertain')]:
+            provider.complete.side_effect = [self.model_question(SAMPLE_QUOTE), self.accept_model_question(),
+                                             initial, reply, reply]
+            sid = self.lock(self.deadlock['id'])
+            question, = self.generate(sid)
+            qid = question['questionId']
+            grade = self.post(f'/questions/{qid}/answer', {'text':'只需要互斥'})
+            self.assertEqual((grade['verdict'], grade['supportStatus']), ('unanswerable',status))
+            self.assertNotIn('referencePoints', grade)
+            self.assertNotIn('完全正确', self.client.get(f'/sessions/{sid}').text)
+            self.assertEqual(self.client.get(f'/sessions/{sid}/review').json()['retryObjectiveIds'], [])
+            with closing(db.connect(self.database)) as con:
+                check = json.loads(con.execute('SELECT check_json FROM practice_check WHERE question_id=?',
+                                               (qid,)).fetchone()[0])
+                self.assertEqual((check['verdict'],check['review']), ('correct',status))
+
+    def test_missing_review_source_is_retried_once_before_acceptance(self):
+        provider = self.use_model()
+        first = json.dumps({'checks':[{'status':'partial','quote':'互斥'}], 'contradiction':False,
+                            'sourceId':self.deadlock['evidence']['evidenceId'], 'reason':'仅写了互斥，缺三项。'})
+        provider.complete.side_effect = [self.model_question(SAMPLE_QUOTE), self.accept_model_question(),
+                                         first, '{"status":"supported","reason":"少三个条件"}', self.support_check()]
+        q, = self.generate(self.lock(self.deadlock['id']))
+        grade = self.post(f"/questions/{q['questionId']}/answer", {'text':'互斥'})
+        self.assertEqual((grade['verdict'], grade['evidenceReviewed']), ('partially_correct', True))
+        self.assertEqual(provider.complete.call_count, 5)
+
+    def test_failed_review_is_retryable_and_does_not_publish_first_verdict(self):
+        provider = self.use_model()
+        first = json.dumps({'checks':[{'status':'hit','quote':SAMPLE_QUOTE}], 'contradiction':False,
+                            'sourceId':self.deadlock['evidence']['evidenceId'], 'reason':'答全四项。'})
+        provider.complete.side_effect = [self.model_question(SAMPLE_QUOTE), self.accept_model_question(),
+                                         first, CleanError('timeout'), first, self.support_check()]
+        sid = self.lock(self.deadlock['id'])
+        q, = self.generate(sid)
+        url = f"/questions/{q['questionId']}/answer"
+        self.assertEqual(self.client.post(url, json={'text':SAMPLE_QUOTE}).status_code, 503)
+        self.assertEqual(self.client.get(f'/sessions/{sid}').json()['questions'], [q])
+        self.assertTrue(self.post(url, {'text':SAMPLE_QUOTE})['evidenceReviewed'])
 
     def test_only_verified_same_paragraph_support_can_be_cited(self):
         objective = next(o for o in self.candidates if o['label'].startswith('因此线程切换'))
@@ -383,6 +511,7 @@ class WebPracticeTest(unittest.TestCase):
                 json.dumps({'acceptedObjectiveIds': [objective['id']]}),
                 json.dumps({'checks': [{'status': 'hit', 'quote': '页表'}], 'sourceId': primary['evidenceId'],
                             'supportIds': [support], 'contradiction': False, 'reason': '同一进程的线程共享地址空间。'}),
+                self.support_check(source=primary['evidenceId']),
             ]
             question, = self.generate(self.lock(objective['id']))
             grade = self.post(f"/questions/{question['questionId']}/answer", {'text': '页表'})
@@ -425,11 +554,10 @@ class WebPracticeTest(unittest.TestCase):
             row = con.execute('SELECT answer_text, grade_json FROM practice_question').fetchone()
             self.assertEqual(tuple(row), (None, None))
 
-        provider.complete.side_effect = None
-        provider.complete.return_value = json.dumps({
+        provider.complete.side_effect = [json.dumps({
             'checks': [{'status': 'hit', 'quote': SAMPLE_QUOTE}], 'contradiction': False,
             'reason': '回答完整。', 'sourceId': self.deadlock['evidence']['evidenceId'],
-        })
+        }), self.support_check()]
         self.assertEqual(self.post(url, {'text': SAMPLE_QUOTE})['verdict'], 'correct')
 
     def test_generation_gap_retries_only_missing_and_preserves_answer(self):
@@ -485,6 +613,7 @@ class WebPracticeTest(unittest.TestCase):
                 'checks': [{'status': 'partial', 'quote': '互斥'}], 'contradiction': False,
                 'reason': '答出一个必要条件，另外三项遗漏。', 'sourceId': self.deadlock['evidence']['evidenceId'],
             }),
+            self.support_check(),
         ]
         question, = self.generate(self.lock(self.deadlock['id']))
         grade = self.post(f"/questions/{question['questionId']}/answer", {'text': '互斥'})
