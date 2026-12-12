@@ -12,9 +12,65 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 ALLOWED_REL_TYPES = {'PART_OF', 'CAUSES', 'CONTRASTS_WITH'}
+
+_CONDITION_CUE = re.compile(
+    r'必要条件|先决条件|前提条件|必备条件|必须同时满足|不足以保证|并不(?:一定|必然)|'
+    r'(?:只有|仅当)[^。！？；]*才|任意一个条件不成立'
+)
+
+
+def causal_evidence_error(quote: str) -> str:
+    if _CONDITION_CUE.search(quote):
+        return '引文表达必要条件或限制，不能作为直接因果边'
+    return ''
+
+
+def part_of_evidence_error(quote: str, child: str, parent: str) -> str:
+    """访问对象与访问者之间需要独立的归属证据。"""
+    if not child or not parent:
+        return ''
+    child, parent = re.escape(child), re.escape(parent)
+    # 同一引文也可能明确陈述归属，按端点和方向检查。
+    if re.search(
+        rf'{child}(?:是|属于|隶属于){parent}(?:的)?(?:组成部分|一部分|成员|子集|一种|一类)'
+        rf'|{child}(?:属于|隶属于){parent}|{parent}(?:包含|包括|内的|中的){child}', quote,
+    ):
+        return ''
+    action = r'(?:访问|读写|读取|写入|操作|调用|使用|保护|管理)'
+    clause = r'[^，。；！？\n]{0,24}'
+    if re.search(
+        rf'{child}{clause}{action}(?:了|该|这些)?{parent}'
+        rf'|{action}(?:该|这些)?{parent}{clause}(?:称为|叫作|叫做|就是|是){child}', quote,
+    ):
+        return '引文只说明访问或使用对象，缺少组成或归属依据'
+    return ''
+
+
+def quarantine_invalid_relations(con: sqlite3.Connection) -> None:
+    """旧库中的错误边保留记录并退出当前图谱。"""
+    rows = con.execute(
+        "SELECT r.relation_id, r.rel_type, e.quote, src.canonical_name AS child, dst.canonical_name AS parent"
+        " FROM relation r JOIN evidence e ON e.evidence_id = r.evidence_id"
+        " LEFT JOIN concept src ON src.concept_id = r.src_id LEFT JOIN concept dst ON dst.concept_id = r.dst_id"
+        " WHERE (r.rel_type = 'CAUSES' AND r.review_status <> 'rejected')"
+        " OR (r.rel_type = 'PART_OF' AND r.review_status IN ('candidate', 'validated'))",
+    ).fetchall()
+    rejected = []
+    for row in rows:
+        if row['rel_type'] == 'CAUSES':
+            reason = causal_evidence_error(row['quote'])
+        else:
+            reason = part_of_evidence_error(row['quote'], row['child'], row['parent'])
+        if reason:
+            rejected.append((reason, row['relation_id']))
+    con.executemany(
+        "UPDATE relation SET review_status = 'rejected', reject_reason = ? WHERE relation_id = ?",
+        rejected,
+    )
 
 
 def check_evidence_row(con: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, str]:
@@ -122,11 +178,12 @@ def check_relation_row(con: sqlite3.Connection, row: sqlite3.Row) -> tuple[bool,
     if row['rel_type'] not in ALLOWED_REL_TYPES:
         return False, f'不支持的关系类型 {row["rel_type"]}'
 
+    names = []
     for kind_key, id_key in (('src_kind', 'src_id'), ('dst_kind', 'dst_id')):
         kind, ident = row[kind_key], row[id_key]
         if kind == 'concept':
             found = con.execute(
-                "SELECT 1 FROM concept WHERE concept_id = ? AND review_status <> 'rejected'", (ident,)
+                "SELECT canonical_name FROM concept WHERE concept_id = ? AND review_status <> 'rejected'", (ident,)
             ).fetchone()
         elif kind == 'proposition':
             found = con.execute(
@@ -136,15 +193,21 @@ def check_relation_row(con: sqlite3.Connection, row: sqlite3.Row) -> tuple[bool,
             return False, f'非法端点类型 {kind}'
         if found is None:
             return False, f'端点 {ident} 不存在或已被否决'
+        if kind == 'concept':
+            names.append(found[0])
 
     if row['evidence_id'] is None:
         return False, '关系没有文本出处，只能留在构建日志'
 
     ev = con.execute(
-        'SELECT check_status FROM evidence WHERE evidence_id = ?', (row['evidence_id'],)
+        'SELECT check_status, quote FROM evidence WHERE evidence_id = ?', (row['evidence_id'],)
     ).fetchone()
     if ev is None or ev['check_status'] != 'ok':
         return False, '关系引用的证据未通过位置校验'
+    if row['rel_type'] == 'CAUSES' and (reason := causal_evidence_error(ev['quote'])):
+        return False, reason
+    if row['rel_type'] == 'PART_OF' and len(names) == 2 and (reason := part_of_evidence_error(ev['quote'], *names)):
+        return False, reason
 
     return True, ''
 

@@ -2,6 +2,29 @@
 
 > 面向课程复习的 AI 学习复盘助手：把课程笔记转化为带出处的知识点，通过主动回忆自测、原文证据批注和薄弱点复盘，帮学习者发现“以为看懂了，其实理解偏了”的盲区。
 
+## 启动本地复习网页
+
+在仓库根目录用 Python 3.11+ 启动本地服务。
+
+```bash
+python -m pip install -r requirements.txt
+python -m uvicorn server.web:app --host 127.0.0.1 --port 8000
+```
+
+打开 [本地复习网页](http://127.0.0.1:8000)，点击「导入操作系统样例」，勾选「系统发生死锁必须同时满足四个必要条件」并生成练习。可以回答「互斥、占有并等待、非抢占、循环等待」，或只写其中两项查看缺失项批注。提交后可展开原文段落，查看高亮证据和位置，再进入本次复盘。
+
+### 启用 AI 建图、出题和判答
+
+启动服务前，在服务进程的环境中设置 `ECHONOTE_LLM_BASE_URL`、`ECHONOTE_LLM_API_KEY`、`ECHONOTE_LLM_MODEL`。接口需兼容 Chat Completions 的 JSON 输出。三项均未设置时，网页使用本地规则。
+
+导入时，后端将切分后的正文和标题发送给模型，补充定义、操作规则、概念和关系候选。程序核对引文位置，筛除把必要条件当成直接因果、把访问对象当成所属整体的关系。只有勾选并确认的命题才会用于出题。
+
+确认重点后，模型为每个重点生成一道题，并复核每一问能否用引文作答。提交回答后，后端把题目、评分项、原文引文和学生作答发送给模型。模型逐项摘录学生原话，后端核对摘录并汇总判定。回答有核心矛盾时判为「错误」，只答到部分要点且无矛盾时判为「部分正确」。原文引用无法校验时显示「无法判定」。模型调用失败时可以重试。
+
+学习会话、回答和批注写入 `.tmp/echonote-web.db`，可通过 `ECHONOTE_DB` 指定其他 SQLite 路径。
+
+已有的 Streamlit 页面也可连接同一服务。保持服务运行，在另一个终端执行 `python -m pip install streamlit requests`，再执行 `python -m streamlit run web_sreamlit/web_streamlit.py`。后端地址默认为 `http://127.0.0.1:8000`，可用 `ECHONOTE_API_URL` 修改。
+
 ## 快速体验产品原型（零构建）
 
 本仓库内置高保真、可交互的纯前端产品演示原型，无需安装依赖或启动后端，直接用浏览器打开即可使用：
@@ -14,11 +37,11 @@
 
 ## 图谱后端：材料 → 知识点 → 知识图谱
 
-`server/` 是本地后端（Python 3.11+ 标准库 + SQLite）＝计划书里的 S0 清洗、S1 摄入、S2–S4 抽取、S6 程序校验与落库。**唯一第三方依赖是 PDF 解析**（`pymupdf==1.26.7`，见 `requirements.txt`），Markdown / TXT / DOCX / PPTX 全走标准库，不装也能跑。
+`server/` 的建图命令行涵盖 S0 清洗、S1 摄入、S2–S4 抽取、S6 程序校验与 SQLite 落库。Markdown / TXT / DOCX / PPTX 转换用 Python 标准库，解析文本型 PDF 需要 PyMuPDF。
 
 ```bash
-pip install -r requirements.txt      # 运行时依赖（只在需要解析 PDF 时安装）
-pip install -r requirements-dev.txt  # 开发依赖（ruff 门禁）
+pip install -r requirements.txt      # 本地 Web 和 PDF 解析依赖
+pip install -r requirements-dev.txt  # 测试与 Ruff 门禁
 
 # 任意格式先转 Document IR（可选：顺手用清洗指令洗一遍）
 python -m server.cli convert note.docx -o note.ir.json --instructions data/samples/dirty_lecture.clean.json
@@ -26,6 +49,9 @@ python -m server.cli convert note.docx -o note.ir.json --instructions data/sampl
 # 导入材料并建图（关系候选可来自模型或人工标注）
 python -m server.cli --db .tmp/echonote.db build data/samples/os_ch3_ch4.md \
     --relations data/samples/os_ch3_ch4.relations.json
+
+# 已配置模型时，导入时补充图谱候选
+python -m server.cli --db .tmp/echonote.db build data/samples/os_ch3_ch4.md --ai-graph
 
 # 查看统计 / 看图形状 / 人工确认一条命题
 python -m server.cli --db .tmp/echonote.db report
@@ -36,7 +62,7 @@ python -m server.cli --db .tmp/echonote.db confirm
 python -m unittest discover -s tests
 
 # 正确性门禁（E9 语法错误 + F 未定义名/未使用导入，不做风格重排）
-python -m ruff check server tests
+python -m ruff check server tests web_sreamlit
 ```
 
 上传文件先过守门（魔数 + 50MB/5000 条目/200MB 解压/250:1 压缩比/300 页），材料里的文字一律当数据不当指令——模型自报可疑内容时整份清洗结果作废、退回原文。
@@ -58,12 +84,13 @@ EchoNote/
 │   └── previews/
 │       ├── desktop.png                        # 桌面端（1440×900）原型预览
 │       └── mobile.png                         # 移动端（390×844）原型预览
-├── server/                                    # 图谱后端（S1 摄入 / S6 校验 / 建图落库）
-│   ├── schema.sql                             # 图谱 12 表 + 3 个可用集合视图
+├── server/                                    # 建图与复习服务
+│   ├── schema.sql                             # 图谱、可用集合视图、复习会话与作答记录
 │   ├── db.py                                  # 连接、建表、稳定 ID、FTS5 同步
 │   ├── normalize.py                           # 文本标准化（规则带版本号）
 │   ├── splitter.py                            # S1 Markdown 切分（长段落拆句保留父单元）
-│   ├── extract.py                             # S2–S4 规则抽取占位（输出契约与模型一致）
+│   ├── extract.py                             # S2–S4 规则抽取
+│   ├── graph_ai.py                            # 模型补充概念、命题和关系候选
 │   ├── candidates.py                          # 候选关系导入：模型给 quote，偏移由程序算
 │   ├── mapping.py                             # 字段映射：外部别名→规范候选→表字段/DTO
 │   ├── document.py                            # Document IR（统一中间态）
@@ -73,14 +100,20 @@ EchoNote/
 │   ├── validate.py                            # S6 四类校验 + 环检测 + 升格规则
 │   ├── repo.py                                # 落库与版本快照
 │   ├── pipeline.py                            # 链路编排与报告
+│   ├── practice.py                            # 确认重点、出题、判答与证据校验
+│   ├── learning_ai.py                         # 模型出题与判答
+│   ├── web.py                                 # 本地 HTTP 服务与网页入口
 │   └── cli.py                                 # build / report / graph / confirm
+├── web.html                                   # 接入后端的复习网页
+├── web_sreamlit/web_streamlit.py               # 可选的 Streamlit 界面
 ├── data/samples/
 │   ├── os_ch3_ch4.md                          # 操作系统第 3-4 章样例材料
-│   ├── os_ch3_ch4.relations.json              # 候选关系夹具（含 1 条故意放的反例）
+│   ├── os_ch3_ch4.relations.json              # 候选关系夹具（含 2 条拒收用例）
 │   ├── dirty_lecture.md                       # 含页眉/目录/页码的「脏材料」样例
 │   └── dirty_lecture.clean.json               # 模拟模型输出的清洗指令
 ├── tests/
 │   ├── test_graph_pipeline.py                 # span / 环检测 / 隔离 / 幂等 约束测试
+│   ├── test_web_practice.py                   # 导入、确认、出题、判答、引用校验与复盘
 │   └── test_converters_clean.py               # 五格式转换 / 清洗不篡改原文 / IR 校验
 └── prototype/                                 # 纯前端高保真交互演示原型
     ├── index.html                             # 单页应用入口

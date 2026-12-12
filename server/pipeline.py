@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import sqlite3
 import time
+from typing import Protocol
 
-from . import candidates, clean, converters, extract, repo, splitter, validate
+from . import candidates, clean, converters, db, extract, repo, splitter, validate
 from .document import Document
+from .normalize import sha256_text
+
+
+class GraphExtractor(Protocol):
+    graph_extraction_key: str
+
+    def extract_graph(self, units: list[splitter.SplitUnit], baseline: extract.ExtractionResult) -> extract.ExtractionResult:
+        ...
 
 
 def _load_document(path: pathlib.Path, title: str | None) -> Document:
@@ -22,9 +32,11 @@ def ingest_and_build(
     source_path: str | pathlib.Path,
     *,
     origin: str = '',
+    origin_path: str | None = None,
     title: str | None = None,
     relations_path: str | None = None,
     provider: clean.CleanProvider | None = None,
+    graph_extractor: GraphExtractor | None = None,
 ) -> dict[str, object]:
     path = pathlib.Path(source_path)
     started = time.perf_counter()
@@ -32,6 +44,25 @@ def ingest_and_build(
     # ---- S0 转换 + 清洗
     document = _load_document(path, title)
     document, clean_report = clean.clean_document(document, provider)
+    known_doc_id = repo.find_doc_id(con, document.sha256)
+    units = splitter.split_blocks(known_doc_id or db.short_id('doc', document.sha256), document.blocks)
+    extraction_mode = 'ai' if graph_extractor else 'rules'
+    extraction_reused = False
+    input_digest = None
+    if graph_extractor:
+        input_digest = sha256_text(json.dumps([
+            graph_extractor.graph_extraction_key, [(u.unit_id, u.heading_path, u.content) for u in units],
+        ], ensure_ascii=False))
+        extraction_reused = con.execute(
+            "SELECT 1 FROM build_log WHERE doc_id = ? AND step = 'S2-S4' AND input_digest = ? AND status = 'ok'",
+            (known_doc_id, input_digest),
+        ).fetchone() is not None
+    extraction = None
+    if not extraction_reused:
+        extraction = extract.extract([unit.content for unit in units])
+        if graph_extractor:
+            extraction = graph_extractor.extract_graph(units, extraction)
+
     repo.log_step(
         con, doc_id=None, step='S0-clean',
         status='warn' if clean_report.get('degraded') else 'ok',
@@ -48,24 +79,26 @@ def ingest_and_build(
         title=title or document.title or path.stem,
         fmt=document.source_format,
         origin=origin,
-        origin_path=str(path),
+        origin_path=str(path) if origin_path is None else origin_path,
         sha256=document.sha256,
         byte_size=path.stat().st_size,
         parser_version=converters.PARSER_VERSION,
         norm_version=document.norm_version,
         clean_version=document.clean_version,
     )
-    units = splitter.split_blocks(doc_id, document.blocks)
     units_added = repo.insert_units(con, doc_id, units)
     repo.log_step(con, doc_id=doc_id, step='S1', status='ok',
                   output={'units': len(units), 'units_added': units_added,
                           'blocks': len(document.blocks)})
 
     # ---- S2/S3/S4 抽取（全部 candidate）
-    unit_texts = [unit.content for unit in units]
-    extraction = extract.extract(unit_texts)
-    inserted = repo.insert_candidates(con, doc_id, units, extraction)
-    repo.log_step(con, doc_id=doc_id, step='S2-S4', status='ok', output=inserted)
+    inserted = dict.fromkeys(('concept', 'surface', 'proposition', 'evidence', 'relation'), 0)
+    if extraction is not None:
+        inserted = repo.insert_candidates(con, doc_id, units, extraction)
+        repo.log_step(
+            con, doc_id=doc_id, step='S2-S4', status='ok', output={**inserted, 'mode': extraction_mode},
+            input_digest=input_digest,
+        )
 
     # ---- S4 候选关系（模型或人工标注，走同一条校验通道）
     relation_import: dict[str, object] = {'imported': 0, 'skipped': []}
@@ -114,6 +147,8 @@ def ingest_and_build(
         'units': len(units),
         'units_added': units_added,
         'extracted': inserted,
+        'extraction_mode': extraction_mode,
+        'extraction_reused': extraction_reused,
         'relation_import': relation_import,
         'checks': check_counts,
         'promoted': promoted,
@@ -136,6 +171,8 @@ def format_report(report: dict[str, object]) -> str:
         + ('（已存在，复用）' if report['doc_reused'] else '（新建）'),
         f'版本   {report["graph_version"]}'
         + ('（新建）' if report['version_created'] else '（内容未变，复用）'),
+        f'抽取   {"AI + 规则" if report.get("extraction_mode") == "ai" else "规则"}'
+        + ('（复用已有抽取结果）' if report.get('extraction_reused') else ''),
         '',
         f'块     {report.get("blocks", 0)} 个进链路，{report.get("dropped_blocks", 0)} 块被清洗掉',
         f'单元   {stats["unit"]} 个（本次新增 {report["units_added"]}）',

@@ -245,3 +245,22 @@ CREATE VIEW IF NOT EXISTS usable_concept AS
 SELECT c.*
 FROM concept c
 WHERE c.review_status = 'approved';
+
+-- 学习会话固定本次人工确认的图谱版本、目标及原文证据。
+CREATE TABLE IF NOT EXISTS practice_session (
+  session_id      TEXT PRIMARY KEY,
+  doc_id          TEXT NOT NULL REFERENCES source_doc(doc_id) ON DELETE CASCADE,
+  graph_version   TEXT NOT NULL REFERENCES graph_version(graph_version),
+  objectives_json TEXT NOT NULL,
+  created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS practice_question (
+  question_id TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL REFERENCES practice_session(session_id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL,
+  prompt_json TEXT NOT NULL,
+  answer_text TEXT,
+  grade_json  TEXT,
+  UNIQUE (session_id, position)
+);
