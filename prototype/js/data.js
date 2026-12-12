@@ -38,6 +38,48 @@
     }
   ];
 
+  // Course spaces are deliberately data-driven so the shell can advertise
+  // the current scope without pretending that preview courses already have
+  // imported notes or a working evaluator.
+  const COURSE_SPACES = [
+    {
+      id: 'os',
+      title: '操作系统',
+      short_title: 'OS',
+      status: 'active',
+      description: '进程、同步与死锁',
+      source_count: 2,
+      supports_practice: true
+    },
+    {
+      id: 'java',
+      title: 'Java 程序设计',
+      short_title: 'Java',
+      status: 'preview',
+      description: '面向对象与集合框架',
+      source_count: 0,
+      supports_practice: false
+    },
+    {
+      id: 'probability',
+      title: '概率论与数理统计',
+      short_title: '概率论',
+      status: 'preview',
+      description: '随机变量与概率分布',
+      source_count: 0,
+      supports_practice: false
+    },
+    {
+      id: 'english',
+      title: '大学英语',
+      short_title: '英语',
+      status: 'preview',
+      description: '阅读与词汇复习',
+      source_count: 0,
+      supports_practice: false
+    }
+  ];
+
   const UNITS = [
     {
       unit_id: 'u01',
@@ -155,16 +197,16 @@
   }
 
   const CONCEPTS = [
-    { id: 'c01', name: '进程', surface: '进程', unit_id: 'u01', x: 108, y: 84, group: '调度基础', aliases: [] },
-    { id: 'c02', name: '线程', surface: '线程', unit_id: 'u01', x: 278, y: 84, group: '调度基础', aliases: [] },
-    { id: 'c03', name: '阻塞态', surface: '阻塞态', unit_id: 'u02', x: 108, y: 196, group: '调度基础', aliases: [] },
-    { id: 'c04', name: '临界区', surface: '临界区', unit_id: 'u03', x: 268, y: 196, group: '同步互斥', aliases: [] },
-    { id: 'c10', name: '互斥', surface: '互斥', unit_id: 'u06', x: 356, y: 276, group: '同步互斥', aliases: [] },
-    { id: 'c05', name: '信号量 P/V', surface: '信号量 S', unit_id: 'u04', x: 520, y: 112, group: '同步互斥', aliases: [] },
-    { id: 'c06', name: '死锁', surface: '死锁', unit_id: 'u06', x: 520, y: 262, group: '死锁专题', aliases: [] },
-    { id: 'c07', name: '饥饿', surface: '饥饿', unit_id: 'u07', x: 700, y: 262, group: '死锁专题', aliases: [] },
-    { id: 'c08', name: '死锁预防', surface: '死锁预防', unit_id: 'u08', x: 382, y: 374, group: '死锁专题', aliases: [] },
-    { id: 'c09', name: '死锁避免', surface: '死锁避免', unit_id: 'u09', x: 642, y: 374, group: '死锁专题', aliases: [] }
+    { id: 'c01', name: '进程', surface: '进程', unit_id: 'u01', x: 96, y: 86, group: '调度基础', aliases: [] },
+    { id: 'c02', name: '线程', surface: '线程', unit_id: 'u01', x: 316, y: 86, group: '调度基础', aliases: [] },
+    { id: 'c03', name: '阻塞态', surface: '阻塞态', unit_id: 'u02', x: 96, y: 190, group: '调度基础', aliases: [] },
+    { id: 'c04', name: '临界区', surface: '临界区', unit_id: 'u03', x: 316, y: 190, group: '同步互斥', aliases: [] },
+    { id: 'c10', name: '互斥', surface: '互斥', unit_id: 'u06', x: 316, y: 344, group: '同步互斥', aliases: [] },
+    { id: 'c05', name: '信号量 P/V', surface: '信号量 S', unit_id: 'u04', x: 544, y: 114, group: '同步互斥', aliases: [] },
+    { id: 'c06', name: '死锁', surface: '死锁', unit_id: 'u06', x: 544, y: 344, group: '死锁专题', aliases: [] },
+    { id: 'c07', name: '饥饿', surface: '饥饿', unit_id: 'u07', x: 758, y: 344, group: '死锁专题', aliases: [] },
+    { id: 'c08', name: '死锁预防', surface: '死锁预防', unit_id: 'u08', x: 316, y: 428, group: '死锁专题', aliases: [] },
+    { id: 'c09', name: '死锁避免', surface: '死锁避免', unit_id: 'u09', x: 544, y: 428, group: '死锁专题', aliases: [] }
   ];
 
   const PROPOSITIONS = [
@@ -1096,6 +1138,7 @@
   ];
 
   global.ECHONOTE_DATA = {
+    COURSE_SPACES,
     SOURCES,
     UNITS,
     unitMap,
