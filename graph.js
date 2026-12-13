@@ -308,7 +308,6 @@ const GraphView = (() => {
           for (const c of state.candidates) {
             if (c.graphVersion === version) c.graphVersion = saved.graphVersion;
           }
-          state.locked = null;
           await load();
           if (search) search = await lookup({q:query});
           await select(active, 'relations', key);
