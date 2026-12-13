@@ -4,7 +4,8 @@
 #app, .source-pane, .rail-chapter { overflow-wrap:anywhere }
 #notice { position:sticky; top:calc(var(--header-height) + 6px); z-index:8; margin-bottom:12px }
 .rail-chapter-meta { display:block }
-.runtime-note { margin-top:12px }
+.runtime-note { margin-top:12px; font-size:12px; overflow-wrap:anywhere; color:var(--ink-muted) }
+.runtime-note.down { color:#a41e26 }
 .modal-open { overflow:hidden }
 .source-pane { z-index:41; height:100dvh }
 /* 在网格展开过程中保持原文换行位置不变。 */
@@ -113,3 +114,8 @@ summary { cursor:pointer; color:var(--primary); font-weight:600; font-size:13px 
   .study .bar select { width:100% }
   .sheet .prop-row { padding:12px }
 }
+.checks {margin:12px 0; padding:10px 14px; background:white; border-radius:8px}
+.checks summary {font-weight:600}
+.criterion {display:grid; grid-template-columns:5em 1fr; gap:8px; padding:10px 0; font-size:14px; border-bottom:1px solid #e4ebf3}
+.criterion small {display:block; color:#476279; margin-top:4px}
+.checks p {font-size:13px; color:#34577e}

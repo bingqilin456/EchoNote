@@ -463,6 +463,7 @@ class WebPracticeTest(unittest.TestCase):
         question, = self.generate(session)
         self.assertEqual(question['origin'], 'ai')
         self.assertNotIn('referencePoints', question)
+        self.assertNotIn('checks', question)
         source_input = json.loads(provider.complete.call_args_list[0].args[0][1]['content'])['重点']
         self.assertEqual([(item['id'], item['引文']) for item in source_input], [(self.deadlock['id'], SAMPLE_QUOTE)])
         self.assertEqual(self.generate(session), [question])
@@ -470,6 +471,9 @@ class WebPracticeTest(unittest.TestCase):
         grade = self.post(url, {'text': '列得出四条，但只要互斥就会死锁。'})
         self.assertEqual((grade['verdict'], grade['origin']), ('incorrect', 'ai'))
         self.assertEqual(grade['referencePoints'], points)
+        self.assertEqual(grade['checks'], [{'point': point, 'status': 'miss', 'quote': ''} for point in points])
+        replay = self.client.get(f'/sessions/{session}').json()['questions'][0]['grade']
+        self.assertEqual(replay['checks'], grade['checks'])
         cite, = grade['citations']
         start, end = cite['charSpan']
         self.assertEqual(cite['context'][start:end], SAMPLE_QUOTE)
@@ -498,6 +502,7 @@ class WebPracticeTest(unittest.TestCase):
             grade = self.post(f'/questions/{qid}/answer', {'text':'只需要互斥'})
             self.assertEqual((grade['verdict'], grade['supportStatus']), ('unanswerable',status))
             self.assertNotIn('referencePoints', grade)
+            self.assertNotIn('checks', grade)
             self.assertNotIn('完全正确', self.client.get(f'/sessions/{sid}').text)
             self.assertEqual(self.client.get(f'/sessions/{sid}/review').json()['retryObjectiveIds'], [])
             with closing(db.connect(self.database)) as con:

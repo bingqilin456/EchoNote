@@ -1,0 +1,311 @@
+{
+  "model": "group/deepseek-v4.1-flash",
+  "checks": [
+    {
+      "id": "01.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "01.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "01.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "02.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "02.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "批注1中“发现更优策略”不能由给定原文推出；原文只说探索是尝试不熟悉动作以获得新信息，未提到发现更优策略。其余关于仅正确解释“利用”、未说明“探索”的判定有材料支持。",
+      "unsupported": [
+        "A"
+      ]
+    },
+    {
+      "id": "02.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "03.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "03.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "03.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "04.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "04.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "04.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "05.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "05.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "05.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "06.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "06.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "编号1中“监督学习用有标签数据完成预测/分类等任务”无法由原文推出，原文只说明监督学习用带标签数据学习输入到输出的映射，未提到预测/分类等任务。",
+      "unsupported": [
+        "A"
+      ]
+    },
+    {
+      "id": "06.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "07.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "07.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "07.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "批注0中“验证集用于模型评估”无法从给定原文推出；原文只说验证集用于选择超参数。其余关于用途颠倒和判定错误的描述可由材料推出。",
+      "unsupported": [
+        "A"
+      ]
+    },
+    {
+      "id": "08.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "08.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "08.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "09.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "09.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "09.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "10.1",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "10.2",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    },
+    {
+      "id": "10.3",
+      "checked": [
+        "A",
+        "B",
+        "C"
+      ],
+      "reason": "",
+      "unsupported": []
+    }
+  ]
+}

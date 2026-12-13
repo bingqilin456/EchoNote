@@ -4,6 +4,8 @@
 
 ## 启动本地复习网页
 
+人工智能课程答辩：[现场流程与实测结果](docs/答辩实测.md) · [备用录屏](docs/EchoNote演示.mp4)。正式网页可直接点「导入强化学习笔记」，也可上传自己的文件。
+
 在仓库根目录用 Python 3.11+ 启动本地服务。
 
 ```bash
@@ -41,7 +43,7 @@ python -m uvicorn server.web:app --host 127.0.0.1 --port 8000
 
 ### 启用 AI 建图、出题和判答
 
-启动服务前，在服务进程的环境中设置 `ECHONOTE_LLM_BASE_URL`、`ECHONOTE_LLM_API_KEY`、`ECHONOTE_LLM_MODEL`。接口需兼容 Chat Completions 的 JSON 输出。三项均未设置时，网页使用本地规则。
+正式网页优先使用进程环境中的 `ECHONOTE_LLM_BASE_URL`、`ECHONOTE_LLM_API_KEY`、`ECHONOTE_LLM_MODEL`（请整组配置）。未设置时读取项目根目录 `.env` 中的同名三项，也兼容文件中的 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`。接口需兼容 Chat Completions JSON 输出。没有完整文件配置且未设置进程模型变量时使用本地规则；可设置进程变量 `ECHONOTE_OFFLINE=1` 强制关闭模型。修改配置后重启服务。
 
 导入时，后端将切分后的正文和标题发送给模型，补充定义、操作规则、概念和关系候选。程序核对引文位置，筛除把必要条件当成直接因果、把访问对象当成所属整体的关系。只有勾选并确认的命题才会用于出题。
 

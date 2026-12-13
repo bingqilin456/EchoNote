@@ -403,7 +403,8 @@ def _feedback(prompt: dict, evidence: dict, text: str, ai: PracticeAI | None, su
         except CleanError as exc:
             raise PracticeError('AI 判答暂时不可用，本次回答尚未提交，请重试。', 503) from exc
         verdict, reason = assessment.verdict, assessment.reason
-        audit.update(verdict=verdict, reason=reason, sourceId=assessment.source_id, supportIds=assessment.support_ids)
+        audit.update(verdict=verdict, reason=reason, sourceId=assessment.source_id,
+                     supportIds=assessment.support_ids, checks=assessment.checks)
         if verdict == 'unanswerable':
             return {
                 'verdict': verdict, 'supportStatus': 'uncertain', 'state': 'support_uncertain',
@@ -487,6 +488,9 @@ def submit(
                         (question_id, json.dumps(audit, ensure_ascii=False), db.now()))
             if audit.get('review') == 'supported' and not invalid:
                 result['evidenceReviewed'] = True
+                result['checks'] = audit['checks']
+        if prompt.get('origin') == 'ai' and not invalid and result.get('citations'):
+            result['questionRelations'] = prompt['objective'].get('relations', [])
         con.execute(
             'UPDATE practice_question SET answer_text = ?, grade_json = ? WHERE question_id = ?',
             ('' if skipped else text, json.dumps(result, ensure_ascii=False), question_id),

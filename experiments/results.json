@@ -1,0 +1,817 @@
+{
+  "model": "group/deepseek-v4.1-flash",
+  "dataset": "3452d26942190280038c2cfa5f67dd8e6681a0267f7be1307d0754674a9366a8",
+  "started": "2026-12-13T10:32:09.663901+00:00",
+  "rows": {
+    "01.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "学习率控制更新时吸收新信息的程度，折扣因子控制未来回报的重要性，表述准确。",
+        "seconds": 2.234
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "学生分别说明了学习率控制更新时吸收新信息的程度，折扣因子控制未来回报的重要程度，两个评分项均答到。",
+        "seconds": 2.148,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 4.03,
+        "review": {
+          "status": "supported",
+          "reason": "学生正确回答了学习率控制更新时吸收新信息的程度，折扣因子控制未来回报的重要程度；与主原文一致，两个评分项均覆盖，无矛盾。"
+        }
+      }
+    },
+    "01.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "只正确说明了学习率控制新信息占比，未回答折扣因子控制什么，信息不完整。",
+        "seconds": 1.795
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "学生答出了学习率决定新信息在更新中的权重；未提及折扣因子决定未来奖励的权重。",
+        "seconds": 2.756,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 4.996,
+        "review": {
+          "status": "supported",
+          "reason": "学生正确答出学习率决定新信息在更新中的权重，但未回答折扣因子决定未来奖励权重，属于部分正确，判定与批注均有主原文支持。"
+        }
+      }
+    },
+    "01.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "把学习率与折扣因子的作用对调了：学习率控制每次更新吸收新信息的程度，折扣因子控制未来奖励的权重。",
+        "seconds": 1.675
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "学生把学习率和折扣因子的作用完全颠倒了：学习率被说成控制未来奖励，折扣因子被说成决定每次更新吸收多少新信息。两个评分项均未答对。",
+        "seconds": 3.007,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 5.032,
+        "review": {
+          "status": "supported",
+          "reason": "主原文明确说明学习率决定每次更新中新信息的权重，折扣因子决定未来奖励的权重；学生原答将二者作用完全颠倒，构成核心矛盾，判定错误且批注准确。"
+        }
+      }
+    },
+    "01.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答仅反问两个数是否都为0.9，未说明学习率控制更新步长、折扣因子控制未来奖励权重，无有效信息。",
+        "seconds": 2.337
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "你没有回答学习率和折扣因子各自控制什么，只是反问这两个数是否都为 0.9。需要说明：学习率决定每次更新时新信息的权重；折扣因子决定未来奖励的权重。",
+        "seconds": 2.422,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 2.422,
+        "review": null
+      }
+    },
+    "02.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确说明探索是尝试新动作以了解环境，利用是选择当前估值最高的动作。",
+        "seconds": 1.861
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "两项都答到了：探索是尝试没怎么做过的事以了解环境，利用是选择当前估值最高的动作。",
+        "seconds": 2.406,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 4.218,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答与主原文一致：探索指尝试不熟悉的动作以了解环境、获取新信息，利用指选择当前估值最高的动作，两项均答到且无矛盾。"
+        }
+      }
+    },
+    "02.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "仅正确解释了“利用”，未说明“探索”指尝试新动作以获取信息、发现更优策略。",
+        "seconds": 1.746
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "你正确说明了利用是按当前估计选择价值最大的动作；但没有回答探索指什么，缺少尝试不熟悉动作以获取新信息这一要点。",
+        "seconds": 2.585,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 4.916,
+        "review": {
+          "status": "supported",
+          "reason": "学生只回答了“利用”，且与主原文一致；但未回答“探索”指尝试不熟悉动作以获取新信息，属于部分正确，批注准确。"
+        }
+      }
+    },
+    "02.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "把探索与利用完全说反了：探索应是尝试陌生动作，利用才是选择当前估值最高的动作。",
+        "seconds": 1.538
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "学生把探索和利用的定义完全颠倒了：探索应是尝试不熟悉的动作以获得新信息，利用应是选择当前估计价值最高的动作。",
+        "seconds": 3.011,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 5.011,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答把探索与利用的定义完全颠倒：探索被说成选择估值最高动作，利用被说成随机尝试陌生动作，与主原文定义相反，待审判定和批注均有依据。"
+        }
+      }
+    },
+    "02.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答仅提到记得有个希腊字母，未说明探索与利用的含义，属于无有效信息。",
+        "seconds": 1.603
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "作答只提到记得一个希腊字母，没有说明探索和利用分别指什么，因此两个评分项都未答到。",
+        "seconds": 2.427,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 2.427,
+        "review": null
+      }
+    },
+    "03.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确说明 Q-learning 用下一状态最大动作价值，SARSA 用实际选取动作的价值。",
+        "seconds": 1.742
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "学生正确区分了两种方法：Q-learning 使用下一状态最高的动作估值，SARSA 使用下一状态实际选取动作的价值，两个评分项均已答到。",
+        "seconds": 1.864,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 3.906,
+        "review": {
+          "status": "supported",
+          "reason": "学生正确指出 Q-learning 使用下一状态的最大动作价值，SARSA 使用下一状态实际选取动作的价值，完整且无矛盾。"
+        }
+      }
+    },
+    "03.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "只正确说明了SARSA使用下一状态实际所选动作的价值，但遗漏了Q-learning使用下一状态最大动作价值来构造更新目标。",
+        "seconds": 2.97
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "你正确答出了 SARSA 使用下一状态实际选取动作的价值；但没有回答 Q-learning 使用下一状态的最大动作价值。",
+        "seconds": 2.971,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 5.074,
+        "review": {
+          "status": "supported",
+          "reason": "学生正确回答了 SARSA 使用下一状态实际选取动作的价值，但遗漏了 Q-learning 使用下一状态最大动作价值；主原文足以支持该部分正确判定及批注。"
+        }
+      }
+    },
+    "03.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "Q-learning 用下一状态最大动作价值，但 SARSA 用实际采取的下一动作对应的 Q 值，并非两者都取最大值。",
+        "seconds": 2.006
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "你答对了 Q-learning 使用下一状态最大动作价值；但 SARSA 部分答错，你说两个算法都不看实际动作，而 SARSA 的更新目标应使用下一状态实际选取的动作价值。",
+        "seconds": 3.733,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 6.394,
+        "review": {
+          "status": "supported",
+          "reason": "学生答案将 Q-learning 和 SARSA 都说成使用下一状态最大动作价值且不看实际动作，与主原文明确给出的 SARSA 使用下一状态实际选取动作价值相矛盾；待审判定 incorrect 及批注准确。"
+        }
+      }
+    },
+    "03.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答未提供任何关于Q-learning与SARSA更新目标的内容，仅表示需要看代码，属于无有效信息。",
+        "seconds": 1.823
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "学生没有作答，只说要先看代码，未说明 Q-learning 使用下一状态最大动作价值，也未说明 SARSA 使用下一状态实际选取的动作价值，两项均未答到。",
+        "seconds": 1.576,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 1.576,
+        "review": null
+      }
+    },
+    "04.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确说明 g(n) 为起点到当前节点的已付代价，h(n) 为当前节点到目标的预估剩余代价。",
+        "seconds": 1.645
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "两问都答对了：g 表示从起点到当前节点已经走过的路径代价，h 表示从当前节点到终点的估计剩余代价。",
+        "seconds": 2.003,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 3.77,
+        "review": {
+          "status": "supported",
+          "reason": "学生答案准确说明 g 为起点到当前节点的已花代价，h 为从当前节点到终点的预估剩余代价，与主原文一致，待审判定和批注均成立。"
+        }
+      }
+    },
+    "04.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "正确说明了h(n)是估计到终点的代价，但未回答g(n)表示从起点到节点n的已付出代价。",
+        "seconds": 1.877
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "你正确说明了 h(n) 是当前节点到终点的估计剩余代价；但没有说明 g(n) 表示从起点到当前节点的已走路径代价。",
+        "seconds": 2.389,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 4.627,
+        "review": {
+          "status": "supported",
+          "reason": "学生正确说明 h(n) 表示当前节点到目标的估计剩余代价，但未说明 g(n) 表示起点到当前节点的已走路径代价，因此判定为部分正确且批注准确。"
+        }
+      }
+    },
+    "04.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "g(n)和h(n)说反了：g(n)是起点到当前节点的实际代价，h(n)是当前节点到终点的估计代价。",
+        "seconds": 1.627
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "你把 g(n) 和 h(n) 的含义弄反了：g(n) 应是起点到当前节点的已走路径代价，h(n) 应是当前节点到目标的估计剩余代价。你所说的“到终点的预测开销”其实是 h(n)，“起点到现在已经花的开销”其实是 g(n)，两项都答错了。",
+        "seconds": 3.05,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 5.619,
+        "review": {
+          "status": "supported",
+          "reason": "学生把 g(n) 与 h(n) 的含义完全弄反：其称 g 为到终点的预测开销、h 为起点到现在的已花开销，与主原文“g 是已走路径代价，h 是估计剩余代价”直接矛盾，两项均答错。待审判定 incorrect 及批注均有明确依据。"
+        }
+      }
+    },
+    "04.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答未说明 g(n) 和 h(n) 的含义，只反问能否用浮点数，未提供题目所需信息。",
+        "seconds": 2.036
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "你的作答只是在问它们能否用浮点数表示，没有回答 g(n) 和 h(n) 各自的含义：既未说明 g(n) 是起点到当前节点的已走路径代价，也未说明 h(n) 是当前节点到目标的估计剩余代价。",
+        "seconds": 2.179,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 2.179,
+        "review": null
+      }
+    },
+    "05.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确说明可采纳启发式不能高估最小剩余代价，低估可以，符合定义。",
+        "seconds": 2.133
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "学生用口语明确答出：不能高估到目标的最小代价，但允许低估，两项要求均已答到。",
+        "seconds": 2.13,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 4.848,
+        "review": {
+          "status": "supported",
+          "reason": "学生答“算高了不行，算低了可以”与主原文一致，明确对应可采纳启发式不能高估、允许低估最小剩余代价的两项要求，判定及批注均有依据。"
+        }
+      }
+    },
+    "05.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "作答只指出允许低估最小剩余代价，正确但遗漏了可采纳启发式不允许高估这一关键要求。",
+        "seconds": 2.007
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "你答到了“允许低估”，但未说明可采纳启发式不能高估到目标的最小代价。",
+        "seconds": 3.38,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 5.943,
+        "review": {
+          "status": "supported",
+          "reason": "题目要求分别说明高估和低估最小剩余代价的要求。学生仅答“允许低估”，遗漏了“不能高估到目标的最小代价”，因此判定为部分正确且批注有主原文支持。"
+        }
+      }
+    },
+    "05.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "说反了：可采纳启发式不允许高估最小剩余代价，但允许低估。",
+        "seconds": 2.302
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "学生把可采纳启发式的要求说反了：可采纳启发式不能高估到目标的最小代价，但允许低估；学生却说高估没关系、低估不允许。",
+        "seconds": 3.277,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 5.482,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答与主原文明确冲突：主原文说可采纳启发式不能高估到目标的最小代价、允许低估；学生却说高估没关系、低估不允许，核心要求说反，判定错误及批注均有依据。"
+        }
+      }
+    },
+    "05.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答仅提到走迷宫举例，未回答可采纳启发式对高估或低估最小剩余代价的具体要求。",
+        "seconds": 2.246
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "学生只提到可以举走迷宫的例子，没有回答可采纳启发式对高估和低估分别有什么要求：既没有说明不能高估到目标的最小代价，也没有说明允许低估。",
+        "seconds": 1.919,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 1.919,
+        "review": null
+      }
+    },
+    "06.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确说明监督学习用有标注数据学习输入输出映射，无监督学习用无标注数据发现数据结构，符合题意。",
+        "seconds": 2.033
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "两问均答到：监督学习用有标注样本学习输入输出对应关系，无监督学习从无标注数据中找出结构。",
+        "seconds": 1.938,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 3.98,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答分别说明了监督学习使用有标注样本学习输入输出对应关系，无监督学习从无标注数据中发现结构，数据与任务两问均答到，且与主原文一致，无矛盾。"
+        }
+      }
+    },
+    "06.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "只答出无监督学习用无标签数据找结构，未说明监督学习用有标签数据完成预测/分类等任务。",
+        "seconds": 1.62
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "第二项回答完整，说明了无监督学习使用无标签数据并发现结构；第一项未作答，缺少监督学习使用带标签数据学习输入到输出映射的内容。",
+        "seconds": 2.464,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 4.5,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答只回答了无监督学习：使用无标签数据发现结构，与主原文一致；但完全遗漏监督学习使用带标签数据学习输入到输出映射的内容，因此判定为部分正确且批注准确。"
+        }
+      }
+    },
+    "06.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "作答把监督学习与无监督学习的数据标签要求完全说反了：监督学习使用有标签数据，无监督学习使用无标签数据。",
+        "seconds": 1.678
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "你把监督学习和无监督学习的数据标签要求说反了：监督学习应使用带标签的数据，无监督学习应使用无标签的数据。两项均未答对。",
+        "seconds": 2.772,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 5.744,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答将监督学习与无监督学习的数据标签要求完全说反，且未回答两者各自完成什么任务。主原文明确支持待审判定：监督学习使用带标签数据学习映射，无监督学习从无标签数据中发现结构；批注准确指出了核心矛盾和修正方向。"
+        }
+      }
+    },
+    "06.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答仅提到上机用 Python，未涉及监督学习与无监督学习分别使用什么数据、完成什么任务，属于无关信息。",
+        "seconds": 1.832
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "作答只提到上机使用 Python，没有说明监督学习用什么数据完成什么任务，也没有说明无监督学习用什么数据完成什么任务，两项均未答到。",
+        "seconds": 1.814,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 1.814,
+        "review": null
+      }
+    },
+    "07.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确说明训练集用于学习参数、验证集用于选择超参数，符合题意。",
+        "seconds": 1.741
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "你准确说明了训练集用于学习（拟合）模型参数，验证集用于挑选（选择）超参数，两项都答到了。",
+        "seconds": 1.736,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 3.66,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答准确说明训练集用于学习/拟合模型参数，验证集用于挑选/选择超参数，与主原文一致，两项均答到且无矛盾。"
+        }
+      }
+    },
+    "07.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "只答出训练集用于拟合参数，遗漏验证集用途，内容正确但不完整。",
+        "seconds": 1.698
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "学生正确答出训练集用于拟合参数；没有提到验证集的用途。",
+        "seconds": 2.281,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 3.967,
+        "review": {
+          "status": "supported",
+          "reason": "学生正确答出训练集用于拟合参数，但未回答验证集用于选择超参数的用途，判定为部分正确且批注准确。"
+        }
+      }
+    },
+    "07.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "训练集用于拟合模型参数，验证集用于选择超参数和模型评估；作答将两者用途完全颠倒。",
+        "seconds": 2.049
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "学生把训练集和验证集的用途完全颠倒了：说成验证集拟合参数、训练集选择超参数，与正确用途相反，因此两项均未答对。",
+        "seconds": 2.213,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 4.361,
+        "review": {
+          "status": "supported",
+          "reason": "主原文明确训练集用于拟合模型参数、验证集用于选择超参数；学生原答将两者用途完全颠倒，判定错误及批注均有充分依据。"
+        }
+      }
+    },
+    "07.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答未说明训练集与验证集的用途，只反问划分份数，未提供有效回答。",
+        "seconds": 2.004
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "学生只反问了一句“一般分成几份？”，没有回答训练集和验证集的用途，两项均未答到。",
+        "seconds": 1.788,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 1.788,
+        "review": null
+      }
+    },
+    "08.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确说明过拟合表现为训练误差很低、未见数据误差明显偏高。",
+        "seconds": 1.488
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "两项都答到了：训练样本上错误极少，对应训练误差很低；换新数据后错误率高很多，对应未见数据上的误差明显较高。",
+        "seconds": 2.045,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 4.287,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答明确指出训练样本上错误极少、换新数据后错误率高很多，分别对应训练误差很低和未见数据误差明显较高，完整回答了题目所问，且与主原文一致。"
+        }
+      }
+    },
+    "08.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "只答出过拟合时训练误差很小，未说明未见数据误差通常较大，回答不完整。",
+        "seconds": 1.813
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "你答到了训练误差很低（非常小），但没有提到在未见数据上的误差明显较高。",
+        "seconds": 2.284,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 4.494,
+        "review": {
+          "status": "supported",
+          "reason": "学生答出了过拟合时训练误差很小，但遗漏了未见数据误差明显较高这一问项；判定为部分正确且批注指出了遗漏，符合主原文。"
+        }
+      }
+    },
+    "08.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "把过拟合表现说反了：应为训练误差小、未见数据误差大，而作答称训练误差大、未见数据误差小。",
+        "seconds": 1.888
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "学生把过拟合的表现说反了：过拟合应当是训练误差很低，而不是训练误差很大；未见数据误差应当明显较高，而不是很小。两项均未答对。",
+        "seconds": 2.959,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 4.865,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答将过拟合表现说反：训练误差应为很低，未见数据误差应明显较高；两项均答错，判定与批注有主原文支持。"
+        }
+      }
+    },
+    "08.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答仅提到老师画过曲线，未说明训练误差与未见数据误差的表现，无有效信息。",
+        "seconds": 1.413
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "学生只提到老师画过曲线，没有说明过拟合时训练误差很低，也没有说明在未见数据上的误差明显较高，两项均未答到。",
+        "seconds": 1.529,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 1.529,
+        "review": null
+      }
+    },
+    "09.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "精确率和召回率的定义与计算公式均正确，分别对应预测正例和实际正例为分母。",
+        "seconds": 1.532
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "两问均回答正确：精确率的分母是所有预测正例数，召回率的分母是所有实际正例数，且分子均为真正例数。",
+        "seconds": 2.071,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 4.069,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答准确给出精确率与召回率的计算公式，分子均为真正例数，分母分别为所有预测正例数和所有实际正例数，与主原文一致，待审判定及批注均有依据。"
+        }
+      }
+    },
+    "09.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "仅正确回答了召回率的计算，未回答精确率的计算，内容不完整。",
+        "seconds": 1.665
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "你正确回答了召回率的计算，即真正例数除以实际正例总数；但没有回答精确率的计算。",
+        "seconds": 2.413,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 4.496,
+        "review": {
+          "status": "supported",
+          "reason": "学生正确回答了召回率的计算，但题目要求分别计算精确率和召回率，原答遗漏了精确率（预测为正的样本中真正例的比例），因此部分正确，批注有依据。"
+        }
+      }
+    },
+    "09.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "精确率与召回率定义写反了：精确率应为真正例除以预测正例，召回率应为真正例除以实际正例。",
+        "seconds": 2.065
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "两个公式都写反了：精确率应除以预测正例，召回率应除以实际正例；你把精确率说成除以实际正例，把召回率说成除以预测正例。",
+        "seconds": 4.281,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 6.556,
+        "review": {
+          "status": "supported",
+          "reason": "主原文明确精确率为真正例除以预测正例、召回率为真正例除以实际正例；学生原答将两者分母对调，属于核心公式错误，待审判定和批注均正确。"
+        }
+      }
+    },
+    "09.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答仅表示想看混淆矩阵，未给出精确率和召回率的计算方式，无有效回答信息。",
+        "seconds": 2.106
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "学生只表示想看混淆矩阵，没有给出精确率和召回率的计算方式，两项均未答到。",
+        "seconds": 1.739,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 1.739,
+        "review": null
+      }
+    },
+    "10.1": {
+      "A": {
+        "verdict": "correct",
+        "reason": "准确描述了K均值一次迭代的分配样本和更新中心两步。",
+        "seconds": 1.651
+      },
+      "B": {
+        "verdict": "correct",
+        "reason": "学生按顺序说清了先根据距离把样本分到最近中心所在组，再把每组平均值作为新中心，两个步骤都答到了。",
+        "seconds": 2.574,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "correct",
+        "seconds": 4.322,
+        "review": {
+          "status": "supported",
+          "reason": "学生原答按顺序答出“将样本分配给最近中心”和“将簇中心更新为簇内样本均值”两个步骤，与主原文一致，且无自相矛盾或遗漏。"
+        }
+      }
+    },
+    "10.2": {
+      "A": {
+        "verdict": "partially_correct",
+        "reason": "只答出了样本分配步骤，缺少随后重新计算各簇中心的关键步骤。",
+        "seconds": 1.653
+      },
+      "B": {
+        "verdict": "partially_correct",
+        "reason": "你答到了第一步：把每个样本归给距离最近的中心；但还缺少第二步：把各簇中心更新为簇内样本的均值。",
+        "seconds": 3.119,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "partially_correct",
+        "seconds": 5.381,
+        "review": {
+          "status": "supported",
+          "reason": "题目要求说明一次迭代依次执行的操作，主原文包含“分配样本到最近中心”和“更新各簇中心为簇内均值”两步。学生只答出第一步，遗漏第二步，因此判定为部分正确且有明确依据，批注指出了遗漏与修正方向。"
+        }
+      }
+    },
+    "10.3": {
+      "A": {
+        "verdict": "incorrect",
+        "reason": "K均值应把样本分给最近的中心，并用各组均值更新中心；作答却说是最远中心和中位数，核心操作相反且错误。",
+        "seconds": 1.911
+      },
+      "B": {
+        "verdict": "incorrect",
+        "reason": "学生把样本分配给最远的中心，而不是最近的中心；并把中心更新为各组中位数，而不是簇内样本均值。两步都与正确操作相反或错误。",
+        "seconds": 2.311,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "incorrect",
+        "seconds": 4.705,
+        "review": {
+          "status": "supported",
+          "reason": "主原文明确要求将样本分配给最近中心，并将各簇中心更新为簇内样本均值；学生答案恰好相反，分配至最远中心且以中位数更新，两步均错误，判定及批注有依据。"
+        }
+      }
+    },
+    "10.4": {
+      "A": {
+        "verdict": "unanswerable",
+        "reason": "作答仅反问 K 的取值，未说明 K 均值一次迭代的操作步骤，未提供有效答案。",
+        "seconds": 2.509
+      },
+      "B": {
+        "verdict": "unanswerable",
+        "reason": "学生只反问 K 的取值，没有说明 K 均值一次迭代的任何操作，两步均未答到。",
+        "seconds": 2.083,
+        "citationValid": true
+      },
+      "C": {
+        "verdict": "unanswerable",
+        "seconds": 2.083,
+        "review": null
+      }
+    }
+  }
+}

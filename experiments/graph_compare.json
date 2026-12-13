@@ -1,0 +1,92 @@
+{
+  "model": "group/deepseek-v4.1-flash",
+  "rows": [
+    {
+      "source": "进程",
+      "target": "线程",
+      "objective": "因此线程切换不需要切换页表，开销显著低于进程切换。",
+      "before": {
+        "paths": [],
+        "stem": "在线程与进程的切换开销对比中，为什么线程切换的开销会显著低于进程切换？",
+        "context": [],
+        "reachableObjectives": 5,
+        "seconds": 6.13
+      },
+      "after": {
+        "paths": [
+          "线程"
+        ],
+        "stem": "线程切换的开销显著低于进程切换的直接原因是什么？",
+        "context": [
+          {
+            "id": "r_33b78736d4",
+            "source": "进程",
+            "type": "CONTRASTS_WITH",
+            "target": "线程",
+            "quote": "进程是操作系统进行资源分配和保护的基本单位，拥有独立的地址空间与文件描述符表；线程是处理器调度的基本单位"
+          }
+        ],
+        "reachableObjectives": 6,
+        "seconds": 5.9
+      }
+    },
+    {
+      "source": "死锁",
+      "target": "饥饿",
+      "objective": "死锁与饥饿都表现为进程长期无法推进，但成因不同：死锁是由于多个进程互相等待对方持有的资源而陷入永久循环等待，若无外部干预永远无法解除；",
+      "before": {
+        "paths": [],
+        "stem": "根据材料，死锁的成因是什么？在没有外部干预时，死锁能否自行解除？",
+        "context": [],
+        "reachableObjectives": 9,
+        "seconds": 8.15
+      },
+      "after": {
+        "paths": [
+          "饥饿"
+        ],
+        "stem": "在操作系统中，死锁是如何形成的？请说明其成因及由此造成的等待状态。",
+        "context": [
+          {
+            "id": "r_9ef4129551",
+            "source": "死锁",
+            "type": "CONTRASTS_WITH",
+            "target": "饥饿",
+            "quote": "死锁与饥饿都表现为进程长期无法推进，但成因不同：死锁是由于多个进程互相等待对方持有的资源而陷入永久循环等待，若无外部干预永远无法解除；"
+          }
+        ],
+        "reachableObjectives": 10,
+        "seconds": 7.48
+      }
+    },
+    {
+      "source": "死锁预防",
+      "target": "死锁避免",
+      "objective": "与死锁预防相比，死锁避免允许系统保留更多并发度而不必静态禁止占有并等待；",
+      "before": {
+        "paths": [],
+        "stem": "在死锁处理策略中，死锁避免这一策略允许系统保留什么？它不必静态禁止哪个死锁必要条件？",
+        "context": [],
+        "reachableObjectives": 2,
+        "seconds": 5.76
+      },
+      "after": {
+        "paths": [
+          "死锁避免"
+        ],
+        "stem": "根据引文，死锁避免允许系统保留什么，并且不必采用哪种静态措施？",
+        "context": [
+          {
+            "id": "r_7860abfd64",
+            "source": "死锁预防",
+            "type": "CONTRASTS_WITH",
+            "target": "死锁避免",
+            "quote": "与死锁预防相比，死锁避免允许系统保留更多并发度而不必静态禁止占有并等待"
+          }
+        ],
+        "reachableObjectives": 3,
+        "seconds": 5.94
+      }
+    }
+  ]
+}
