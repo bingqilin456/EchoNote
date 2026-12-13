@@ -141,7 +141,7 @@ EchoNote/
 │   ├── test_graph_pipeline.py                 # span / 环检测 / 隔离 / 幂等 约束测试
 │   ├── test_web_practice.py                   # 导入、确认、出题、判答、引用校验与复盘
 │   └── test_converters_clean.py               # 五格式转换 / 清洗不篡改原文 / IR 校验
-└── prototype/                                 # 纯前端高保真交互演示原型
+└── prototype/                                 # 静态演示，不接后端或正式数据库
     ├── index.html                             # 单页应用入口
     ├── kg-lab.html                            # 知识图谱实验室（全屏双栏图谱，借鉴 TaxPearls 实现样式）
     ├── css/
@@ -154,7 +154,9 @@ EchoNote/
         └── app.js                             # 状态管理、跨页联动、四道批注校验与本地持久化回放
 ```
 
-## 界面预览
+## 静态演示界面预览
+
+以下截图来自零构建静态演示，用于展示交互与视觉方向；它们不是 `server.web` 正式网页的功能验收或真实运行结果。
 
 | 桌面端首屏（专注自测） | 移动端（390px 零溢出适配） |
 |---|---|
@@ -165,7 +167,7 @@ EchoNote/
 - 完整规划与评测方案见 [docs/proposal/知返EchoNote-项目计划书-v2.2.md](docs/proposal/知返EchoNote-项目计划书-v2.2.md)
 - 图谱 schema 与数据清洗规范见 [docs/spec/图谱schema与数据规范.md](docs/spec/图谱schema与数据规范.md)
 - 前端设计规范见 [DESIGN.md](DESIGN.md)
-- 小组分工（v2.1 课程项目版）：
+- 小组分工（v2.2 课程项目版）：
   - **王亚鹏**：文档摄入、概念与命题抽取、图谱存储、证据定位及确认接口
   - **盛泽斌**：混合检索、练习生成、判答与证据复核、评测脚本
   - **郑佳宁**：前端交互、标注数据管理、薄弱点展示、系统集成与演示
