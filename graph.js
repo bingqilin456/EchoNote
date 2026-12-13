@@ -79,7 +79,26 @@ const GraphView = (() => {
     return {links, ids: [...new Set(ids)]};
   }
 
-  // 每个连通分量按度数最高的概念向外排布，同一对节点的不同关系错开绘制。
+  // 长链折成两列，避免投影或手机首屏截掉链尾。分叉和环仍由分层布局处理。
+  function foldChain(queue, adj, positions, width, y) {
+    if (queue.length < 4 || queue.some(id => adj.get(id).size > 2)) return 0;
+    let id = queue.find(key => adj.get(key).size === 1);
+    if (!id) return 0;
+    const dx = compact.matches ? 106 : 163;
+    const pitch = compact.matches ? 108 : 120;
+    for (let i = 0; i < queue.length; i++) {
+      const right = i % 4 === 1 || i % 4 === 2;
+      positions.set(id, {
+        x: width / 2 + (right ? dx : -dx),
+        y: y + pitch * (Math.floor(i / 2) + .5),
+        folded: true
+      });
+      id = [...adj.get(id)].find(key => !positions.has(key));
+    }
+    return Math.ceil(queue.length / 2) * pitch;
+  }
+
+  // 各类关系优先展示一个连通分量；同一对节点的不同关系错开绘制。
   function layout(ids, links) {
     const adj = new Map(ids.map(id => [id, new Set()]));
     const pairs = new Map();
@@ -90,9 +109,11 @@ const GraphView = (() => {
       if (!pairs.has(pair)) pairs.set(pair, []);
       pairs.get(pair).push(edge);
     }
-    const order = ids.slice().sort((a,b) => adj.get(b).size - adj.get(a).size);
+    const leaders = Object.keys(kinds).map(type => links.find(e => e.type === type)).filter(Boolean)
+      .map(e => adj.get(e.source).size > adj.get(e.target).size ? e.source : e.target);
+    const order = [...new Set([...leaders, ...ids.slice().sort((a,b) => adj.get(b).size - adj.get(a).size)])];
     const positions = new Map(), singles = [];
-    const narrow = compact.matches, minWidth = narrow ? 340 : 700, row = narrow ? 88 : 112;
+    const narrow = compact.matches, minWidth = narrow ? 340 : 610, row = narrow ? 80 : 92;
     let y = 0, width = minWidth;
     for (const root of order) {
       if (!adj.get(root).size) { singles.push(root); continue; }
@@ -110,8 +131,13 @@ const GraphView = (() => {
           queue.push(other);
         }
       }
+      const foldedHeight = foldChain(queue, adj, positions, minWidth, y);
+      if (foldedHeight) {
+        y += foldedHeight;
+        continue;
+      }
       const lo = Math.min(...levels.keys()), hi = Math.max(...levels.keys());
-      const stride = narrow ? 212 : hi - lo === 1 ? 326 : 250;
+      const stride = narrow ? 212 : hi - lo === 1 ? 326 : 226;
       const height = Math.max(...[...levels.values()].map(list => list.length)) * row;
       const w = Math.max(minWidth, (hi - lo) * stride + (narrow ? 128 : 180));
       width = Math.max(width,w);
@@ -134,16 +160,19 @@ const GraphView = (() => {
       const sign = Math.sign(b.x - a.x), x = (a.x+b.x)/2, y = (a.y+b.y)/2 + offset;
       const half = compact.matches ? 55 : 64;
       const x1 = a.x + half*sign, x2 = b.x - half*sign;
-      const y1 = a.y + (sign ? 0 : 20*Math.sign(b.y-a.y)), y2 = b.y - (sign ? 0 : 20*Math.sign(b.y-a.y));
-      const bend = sign ? 0 : 88;
+      const vertical = sign ? 0 : Math.sign(b.y - a.y);
+      const y1 = a.y + 27 * vertical, y2 = b.y - 27 * vertical;
+      const bend = sign || a.folded ? 0 : 88;
       const color = {PART_OF:'#19786f',CAUSES:'#ac601b',CONTRASTS_WITH:'#596ead'}[e.type];
       const pending = e.review_status !== 'approved';
       const marker = e.type === 'CONTRASTS_WITH' ? '' : 'marker-end="url(#arrow)"';
       lines.push(`<path d="M${x1} ${y1} Q${x+2*bend} ${y+offset} ${x2} ${y2}" fill="none" stroke="${color}"
         stroke-width="1.7" ${pending ? 'stroke-dasharray="5 4"' : ''} ${marker}/>`);
       const name = [node(e.source).name, verbs[e.type], node(e.target).name].join(' ');
-      labels.push(`<button class="g-label" data-g="edge" data-key="${esc(e.id)}" title="${esc(name)}"
-        style="left:${x+bend}px;top:${y}px;color:${color}">${verbs[e.type]}${e.type === 'CONTRASTS_WITH' ? ' ↔' : sign < 0 ? ' ←' : ' →'}</button>`);
+      const horizontalArrow = e.type === 'CONTRASTS_WITH' ? '↔' : sign < 0 ? '←' : '→';
+      const verticalArrow = e.type === 'CONTRASTS_WITH' ? '↕' : vertical < 0 ? '↑' : '↓';
+      labels.push(`<button class="g-label" data-g="edge" data-key="${esc(e.id)}" title="${esc(name)}" aria-label="${esc(name)}"
+        style="left:${x+bend}px;top:${y}px;color:${color}">${verbs[e.type]} ${sign ? horizontalArrow : verticalArrow}</button>`);
     });
     const graph = positions.size ? `<div class="g-scroll" tabindex="0" aria-label="关系图，点击关系查看引文">
       <div style="width:${width*zoom}px;height:${height*zoom}px;margin:auto;overflow:hidden">
@@ -220,6 +249,28 @@ const GraphView = (() => {
   function selectionCount() {
     return state.candidates.filter(c => c.selected).length;
   }
+
+  function mix() {
+    // 用同一段、同一条引文配对，排除被否决的边及改过引文的重点。
+    const choices = new Map();
+    for (const edge of edges) {
+      if (edge.review_status === 'rejected') continue;
+      const candidate = state.candidates.find(c =>
+        edge.citation.unitId === c.evidence.unitId && edge.citation.quote === c.evidence.quote);
+      if (candidate && (!choices.has(edge.type) || candidate.selected)) choices.set(edge.type, candidate);
+    }
+    if (!Object.keys(kinds).every(type => choices.has(type))) {
+      state.error = '有一类关系没有可用的对应原文，请从全部重点手动选择。';
+    } else {
+      const picks = new Set(choices.values());
+      for (const candidate of state.candidates) candidate.selected = picks.has(candidate);
+      state.graphOpen = false;
+      state.error = '';
+    }
+    render();
+    window.scrollTo(0,0);
+  }
+
   function updateSelection() {
     document.getElementById('gCount').textContent = selectionCount();
     document.querySelectorAll('.g-node').forEach(btn => {
@@ -229,11 +280,15 @@ const GraphView = (() => {
   }
 
   function html() {
+    const available = edges.filter(e => e.review_status !== 'rejected');
+    const courseMode = state.candidates[0]?.evidence.sourceLocator.courseMode;
+    const note = courseMode === 'annotated' ? '课程节选 · 预标注' : state.extractionNote;
     const usable = edges.filter(e => e.review_status === 'approved').length;
     const pending = edges.filter(e => e.review_status === 'validated').length;
     return `<section class="g-shell">
       <div class="g-heading"><div><h2>知识图谱</h2><p class="muted">${esc(state.docName)}</p></div>
         <div class="g-actions">
+        ${courseMode === 'annotated' && !isReview() ? '<button data-g="mix" title="重新选择归属、因果、对比各一个重点">三类混练 · 各选一题</button>' : ''}
         <button data-action="close-graph">${isReview() ? '返回复盘' : '全部重点 · ' + state.candidates.length}</button>
         ${isReview() ? '' : `<button class="primary" data-action="lock" ${selectionCount() ? '' : 'disabled'}>确认重点并生成练习 · <span id="gCount">${selectionCount()}</span></button>`}
         </div></div>
@@ -245,7 +300,10 @@ const GraphView = (() => {
             ${Object.entries(kinds).map(([k,v]) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
             <button data-g="reset">重置</button>
           </div>
-          <div class="g-legend"><span>${nodes.size} 个概念</span><span class="g-solid">已确认 ${usable}</span><span class="g-dash">待确认 ${pending}</span>
+          <div class="g-types">${Object.entries(kinds).map(([type,label]) =>
+            `<button data-g="type" data-value="${type}" aria-pressed="${kind === type}">${label} ${available.filter(e=>e.type===type).length}</button>`).join('')}
+            ${note ? `<small>${esc(note)}</small>` : ''}</div>
+          <div class="g-legend"><span>${slice().ids.length} 个概念</span><span class="g-solid">全图已确认 ${usable}</span><span class="g-dash">待确认 ${pending}</span>
             <div><button data-g="out" aria-label="缩小">−</button><button data-g="fit" aria-label="恢复原始大小">${Math.round(zoom*100)}%</button><button data-g="in" aria-label="放大">+</button></div>
           </div>
           ${!nodes.size ? '<p class="g-empty">材料还没有可定位的概念。可切换至全部重点继续练习。</p>' : drawing()}
@@ -269,14 +327,15 @@ const GraphView = (() => {
     await select(search ? search.matches[0] : (ids.includes(active) ? active : ids[0]));
   }
 
-  function interact(task, scroll = false) {
+  function interact(task, scroll = false, resetOffset = false) {
     const frame = document.querySelector('.g-scroll');
     const offset = [frame?.scrollLeft || 0, frame?.scrollTop || 0];
     return runRequest('正在读取图谱…', task).then(() => {
       const area = document.querySelector('.g-scroll');
-      if (area) area.scrollTo(...offset);
-      if (scroll && matchMedia('(max-width: 900px)').matches) {
-        document.querySelector('.g-detail')?.scrollIntoView({block:'start'});
+      if (area) area.scrollTo(...(resetOffset ? [0,0] : offset));
+      const detail = document.querySelector('.g-detail');
+      if (scroll && detail && detail.getBoundingClientRect().top >= document.querySelector('.g-chart').getBoundingClientRect().bottom) {
+        detail.scrollIntoView({block:'start'});
       }
     });
   }
@@ -285,16 +344,19 @@ const GraphView = (() => {
     if (event.target.id !== 'gSearch') return;
     event.preventDefault();
     const text = event.target.elements.q.value.trim();
-    interact(() => filter(text, kind));
+    interact(() => filter(text, kind), false, true);
   });
   document.addEventListener('change', event => {
-    if (event.target.id === 'gKind') interact(() => filter(query, event.target.value));
+    if (event.target.id === 'gKind') interact(() => filter('', event.target.value), false, true);
   });
   document.addEventListener('click', event => {
     const btn = event.target.closest('[data-g]');
     if (!btn || state.busy) return;
     const {g,key,value} = btn.dataset;
     switch (g) {
+      case 'type':
+        interact(() => filter('', value === kind ? '' : value), false, true); break;
+      case 'mix': mix(); break;
       case 'select':
         interact(() => select(key), true); break;
       case 'edge': {
@@ -317,11 +379,11 @@ const GraphView = (() => {
       case 'focus':
         focused = !focused; render(); break;
       case 'reset':
-        interact(() => open(true)); break;
+        interact(() => open(true), false, true); break;
       case 'in': case 'out': case 'fit':
         zoom = g === 'fit' ? 1 : Math.max(.5, Math.min(1.75, zoom + (g === 'in' ? .25 : -.25)));
         render(); break;
     }
   });
-  return {html, open, updateSelection};
+  return {html, open, updateSelection, kinds};
 })();

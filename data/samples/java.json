@@ -1,0 +1,139 @@
+[
+  {
+    "source": "05-异常与内部类/99-考点与易错点.md",
+    "line": "29",
+    "text": "受检异常不处理会编译错误",
+    "type": "CAUSES",
+    "from": "受检异常不处理",
+    "to": "编译错误"
+  },
+  {
+    "source": "05-异常与内部类/04-try-with-resources.md",
+    "line": "53",
+    "text": "FileReader 构造方法可能抛出 FileNotFoundException，属于受检异常，必须放在 try 块中或由方法声明抛出。",
+    "type": "PART_OF",
+    "from": "FileNotFoundException",
+    "to": "受检异常"
+  },
+  {
+    "source": "10-题型与答题模板/02-简答题.md",
+    "line": "47",
+    "text": "受检异常必须 try-catch 或 throws；运行时异常不强制。",
+    "type": "CONTRASTS_WITH",
+    "from": "受检异常",
+    "to": "运行时异常"
+  },
+  {
+    "source": "05-异常与内部类/03-throw与throws.md",
+    "line": "60",
+    "text": "throw 后面是异常对象；throws 后面是异常类型，多个用逗号分隔。",
+    "type": "CONTRASTS_WITH",
+    "from": "throw",
+    "to": "throws"
+  },
+  {
+    "source": "01-Java基础语法/03-数据类型.md",
+    "line": "12",
+    "text": "Java 的数据类型分为基本类型和引用类型。",
+    "type": "PART_OF",
+    "from": "基本类型",
+    "to": "数据类型"
+  },
+  {
+    "source": "01-Java基础语法/07-数组.md",
+    "line": "57",
+    "text": "ArrayIndexOutOfBoundsException：下标越界，合法下标是 0 到 length - 1。",
+    "type": "CAUSES",
+    "from": "下标越界",
+    "to": "ArrayIndexOutOfBoundsException"
+  },
+  {
+    "source": "02-面向对象基础/04-static关键字.md",
+    "line": "12",
+    "text": "static 成员属于类，不属于某个具体对象。",
+    "type": "PART_OF",
+    "from": "static 成员",
+    "to": "类"
+  },
+  {
+    "source": "02-面向对象基础/99-考点与易错点.md",
+    "line": "49",
+    "text": "实例变量属于对象，每创建一个对象就分配一份实例变量空间。静态变量属于类，在类加载时分配，所有对象共享。",
+    "type": "CONTRASTS_WITH",
+    "from": "实例变量",
+    "to": "静态变量"
+  },
+  {
+    "source": "03-继承与多态/03-方法重写.md",
+    "line": "74",
+    "text": "重写看父类与子类，重载看参数列表。",
+    "type": "CONTRASTS_WITH",
+    "from": "重写",
+    "to": "重载"
+  },
+  {
+    "source": "04-接口与常用API/03-StringBuffer与StringBuilder.md",
+    "line": "32-33",
+    "text": "StringBuffer 可变、线程安全。 StringBuilder 可变、非线程安全，单线程优先。",
+    "type": "CONTRASTS_WITH",
+    "from": "StringBuffer",
+    "to": "StringBuilder"
+  },
+  {
+    "source": "06-GUI与事件/03-事件处理模型.md",
+    "line": "104",
+    "text": "ItemListener 处理选择变化，KeyListener 处理键盘事件",
+    "type": "CONTRASTS_WITH",
+    "from": "ItemListener",
+    "to": "KeyListener"
+  },
+  {
+    "source": "07-IO流/99-考点与易错点.md",
+    "line": "25",
+    "text": "read() 读完返回 -1；readLine() 读完返回 null。",
+    "type": "CONTRASTS_WITH",
+    "from": "read()",
+    "to": "readLine()"
+  },
+  {
+    "source": "08-多线程/02-start与run.md",
+    "line": "18",
+    "text": "start() 只能调用一次，重复调用抛 IllegalThreadStateException。",
+    "type": "CAUSES",
+    "from": "重复调用",
+    "fromLabel": "重复调用 start()",
+    "to": "IllegalThreadStateException"
+  },
+  {
+    "source": "08-多线程/02-start与run.md",
+    "line": "18-19",
+    "text": "start() 只能调用一次，重复调用抛 IllegalThreadStateException。 run() 是线程体，直接调用不会创建线程。",
+    "type": "CONTRASTS_WITH",
+    "from": "start()",
+    "to": "run()"
+  },
+  {
+    "source": "09-集合与泛型/01-集合体系.md",
+    "line": "58",
+    "text": "Set 不允许重复元素，普通 HashSet 不保证顺序。List 允许重复且有序",
+    "type": "CONTRASTS_WITH",
+    "from": "Set",
+    "to": "List"
+  },
+  {
+    "source": "09-集合与泛型/02-List.md",
+    "line": "62",
+    "text": "ArrayList 和 LinkedList 都实现 List，元素有序、可重复",
+    "type": "PART_OF",
+    "from": "ArrayList",
+    "to": "List"
+  },
+  {
+    "source": "10-题型与答题模板/02-简答题.md",
+    "line": "35",
+    "text": "抽象类表达“是什么”，接口表达“能做什么”。",
+    "type": "CONTRASTS_WITH",
+    "from": "抽象类",
+    "to": "接口"
+  }
+]

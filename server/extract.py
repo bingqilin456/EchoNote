@@ -59,6 +59,17 @@ _EVENT_CHAIN = re.compile(
     r'当[^，。；]{1,32}?时[，,]?(?P<cause>[\w]{2,18}(?:阻塞|失败|耗尽|中断|超时|溢出))，'
     r'[^。；]{1,120}?[，,](?:从而|进而|最终)(?:导致|引起|造成)(?P<effect>[\w]{2,14})[。；]?$'
 )
+# “会”也能表示能力，只匹配明确的参数变化或操作失误与直接后果。
+_CHANGE = r'(?:增大|减小|缩小|扩大|降低|提高|增加|减少|加快|减慢)'
+_DIRECT_EFFECT = re.compile(
+    rf'^(?P<cause>{_CHANGE}[\w ]{{0,15}}\w|[\w ]{{0,12}}(?:未|不|重复)\w{{2,6}})'
+    rf'\s*会(?P<effect>{_CHANGE}[\w ]{{0,17}}\w|\w{{1,14}}(?:失败|错误|异常|超时|溢出))(?=[，。；！]|$)'
+)
+# 只取独立标识符或引号中的名称，不能把“X 使用 Y”当作 X 属于 Y。
+_NAMED_MEMBER = re.compile(
+    r'(?:(?<!\w)(?P<identifier>[A-Za-z_$][A-Za-z0-9_$]{1,48})|“(?P<quoted>[\w ]{2,20})”)'
+    r'[，,]?属于(?P<category>[\w]{2,16})(?=[，。；]|$)'
+)
 
 
 @dataclass
@@ -127,6 +138,13 @@ def _resolve_concept(raw: str, index: dict[str, ConceptCandidate]) -> str | None
     return best
 
 
+def _direct_effect(sentence: str) -> re.Match[str] | None:
+    match = _DIRECT_EFFECT.match(sentence)
+    if match and match['cause'].endswith(('不', '未', '可能', '也许', '未必', '不一定', '才', '有时')):
+        return None
+    return match
+
+
 def _classify(sentence: str) -> str | None:
     """按 对比 > 条件 > 因果 的优先级归类，未命中的句子不产出命题。"""
     if any(word in sentence for word in _CONTRAST_WORDS):
@@ -135,6 +153,10 @@ def _classify(sentence: str) -> str | None:
         return 'boundary'
     if any(word in sentence for word in _CAUSE_WORDS):
         return 'cause'
+    if _direct_effect(sentence) and not causal_evidence_error(sentence):
+        return 'cause'
+    if _NAMED_MEMBER.search(sentence):
+        return 'boundary'
     return None
 
 
@@ -201,6 +223,14 @@ def extract(unit_texts: list[str]) -> ExtractionResult:
             RelationCandidate(rel_type, 'concept', src, 'concept', dst, unit_index, quote, start, end)
         )
 
+    def mention(match: re.Match[str], role: str, unit_index: int, offset: int) -> str:
+        name = match[role]
+        term = concept_index.setdefault(name, ConceptCandidate(name))
+        surface = Surface(unit_index, name, offset + match.start(role), offset + match.end(role))
+        if surface not in term.surfaces:
+            term.surfaces.append(surface)
+        return name
+
     for unit_index, text in enumerate(unit_texts):
         # 分号两端可以分别陈述同一属性。保留横跨两个分句的引文。
         for pair in _PARALLEL.finditer(text):
@@ -230,19 +260,20 @@ def extract(unit_texts: list[str]) -> ExtractionResult:
                 if a and b:
                     add('PART_OF', a, b, unit_index, sentence, s_start, s_end)
 
+            for member in _NAMED_MEMBER.finditer(sentence):
+                role = 'identifier' if member['identifier'] else 'quoted'
+                child = mention(member, role, unit_index, s_start)
+                parent = mention(member, 'category', unit_index, s_start)
+                add('PART_OF', child, parent, unit_index, sentence, s_start, s_end)
+
             if causal_evidence_error(sentence):
                 continue
-            chain = _RESULT_FIRST.search(sentence) or _EVENT_CHAIN.search(sentence)
+            chain = _RESULT_FIRST.search(sentence) or _EVENT_CHAIN.search(sentence) or _direct_effect(sentence)
             if chain:
                 # 用引文中的事件作端点，不能把“某操作出错”简化为“某操作”。
-                for role in ('cause', 'effect'):
-                    name = chain[role]
-                    start = s_start + chain.start(role)
-                    term = concept_index.setdefault(name, ConceptCandidate(name))
-                    surface = Surface(unit_index, name, start, start + len(name))
-                    if surface not in term.surfaces:
-                        term.surfaces.append(surface)
-                add('CAUSES', chain['cause'], chain['effect'], unit_index, sentence, s_start, s_end)
+                cause = mention(chain, 'cause', unit_index, s_start)
+                effect = mention(chain, 'effect', unit_index, s_start)
+                add('CAUSES', cause, effect, unit_index, sentence, s_start, s_end)
                 continue
             for match in _CAUSES.finditer(sentence):
                 a = _resolve_concept(match.group('src'), concept_index)
