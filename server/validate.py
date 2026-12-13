@@ -26,6 +26,8 @@ _CONDITION_CUE = re.compile(
 def causal_evidence_error(quote: str) -> str:
     if _CONDITION_CUE.search(quote):
         return '引文表达必要条件或限制，不能作为直接因果边'
+    if re.search(r'(?:不|未|无|没有|并非|并不|不能|不会|无法|避免|防止)(?:会|能|直接|间接|必然)?(?:导致|引发|造成|引起|使得|致使|触发)', quote):
+        return '引文否定或防止这一因果结果'
     return ''
 
 

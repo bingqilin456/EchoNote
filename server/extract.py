@@ -48,6 +48,17 @@ _CAUSES = re.compile(
     r'(?P<src>[\u4e00-\u9fa5A-Za-z]{2,10})(?:[^，。；]{0,4})?'
     r'(?:导致|引起|造成|使得)(?:[^，。；]{0,4})?(?P<dst>[\u4e00-\u9fa5A-Za-z]{2,10})'
 )
+_PARALLEL = re.compile(
+    r'(?:^|(?<=[。\n]))(?P<a>[\w]{2,12})是[^；。\n]{1,60}?的(?P<axis>基本单位|基本单元|最小单位|主要方式)'
+    r'[^；。\n]*[；;](?P<b>[\w]{2,12})是[^；。\n]{1,60}?的(?P=axis)'
+)
+_RESULT_FIRST = re.compile(
+    r'^(?P<effect>[\w]{2,14}?)(?:则)?是由于(?P<cause>[\w]{2,18})(?:（[^）]+）)?(?:导致|造成|引起)'
+)
+_EVENT_CHAIN = re.compile(
+    r'当[^，。；]{1,32}?时[，,]?(?P<cause>[\w]{2,18}(?:阻塞|失败|耗尽|中断|超时|溢出))，'
+    r'[^。；]{1,120}?[，,](?:从而|进而|最终)(?:导致|引起|造成)(?P<effect>[\w]{2,14})[。；]?$'
+)
 
 
 @dataclass
@@ -157,8 +168,6 @@ def extract(unit_texts: list[str]) -> ExtractionResult:
                 for start, end in _find_all(text, alias, limit=1):
                     cand.surfaces.append(Surface(unit_index, text[start:end], start, end))
 
-    result.concepts = list(concept_index.values())
-
     # ---- S3 命题：按句归类，证据即原句本身（天然可定位）
     for unit_index, text in enumerate(unit_texts):
         for match in re.finditer(r'[^。！？；\n]+[。！？；]?', text):
@@ -193,6 +202,11 @@ def extract(unit_texts: list[str]) -> ExtractionResult:
         )
 
     for unit_index, text in enumerate(unit_texts):
+        # 分号两端可以分别陈述同一属性。保留横跨两个分句的引文。
+        for pair in _PARALLEL.finditer(text):
+            a, b = pair['a'], pair['b']
+            if a in concept_index and b in concept_index:
+                add('CONTRASTS_WITH', a, b, unit_index, pair[0], pair.start(), pair.end())
         for sentence_match in re.finditer(r'[^。！？；\n]+[。！？；]?', text):
             sentence = sentence_match.group(0).strip()
             if not sentence:
@@ -216,10 +230,25 @@ def extract(unit_texts: list[str]) -> ExtractionResult:
                 if a and b:
                     add('PART_OF', a, b, unit_index, sentence, s_start, s_end)
 
+            if causal_evidence_error(sentence):
+                continue
+            chain = _RESULT_FIRST.search(sentence) or _EVENT_CHAIN.search(sentence)
+            if chain:
+                # 用引文中的事件作端点，不能把“某操作出错”简化为“某操作”。
+                for role in ('cause', 'effect'):
+                    name = chain[role]
+                    start = s_start + chain.start(role)
+                    term = concept_index.setdefault(name, ConceptCandidate(name))
+                    surface = Surface(unit_index, name, start, start + len(name))
+                    if surface not in term.surfaces:
+                        term.surfaces.append(surface)
+                add('CAUSES', chain['cause'], chain['effect'], unit_index, sentence, s_start, s_end)
+                continue
             for match in _CAUSES.finditer(sentence):
                 a = _resolve_concept(match.group('src'), concept_index)
                 b = _resolve_concept(match.group('dst'), concept_index)
-                if a and b and not causal_evidence_error(sentence):
+                if a and b:
                     add('CAUSES', a, b, unit_index, sentence, s_start, s_end)
 
+    result.concepts = list(concept_index.values())
     return result

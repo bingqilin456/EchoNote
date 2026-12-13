@@ -114,6 +114,7 @@ def page_confirm():
                     "POST", "/practice/generate", json={"sessionId": locked["sessionId"]}, timeout=120,
                 )
                 st.session_state.questions = practice["questions"]
+                st.session_state.missing = practice["missingObjectiveIds"]
                 st.session_state.current_q = 0
                 st.session_state.step = "practice"
                 st.rerun()
@@ -127,6 +128,20 @@ def page_practice():
     if not qs:
         st.write("没有生成的题目。")
         return
+    if st.session_state.get("missing"):
+        st.warning(f"还有 {len(st.session_state.missing)} 个重点未生成有效题目。")
+        if st.button("仅补出缺失题目"):
+            try:
+                practice = api("POST", "/practice/generate", timeout=120,
+                               json={"sessionId": st.session_state.locked["sessionId"]})
+                st.session_state.questions = practice["questions"]
+                st.session_state.missing = practice["missingObjectiveIds"]
+                st.session_state.current_q = next(
+                    (i for i, item in enumerate(practice["questions"])
+                     if item["questionId"] not in st.session_state.grades), 0)
+                st.rerun()
+            except (ValueError, requests.RequestException) as exc:
+                st.error(f"补题失败：{exc}")
         
     q = qs[st.session_state.current_q]
     qid = q["questionId"]

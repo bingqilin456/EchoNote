@@ -196,12 +196,19 @@ def graph_digest(con: sqlite3.Connection, doc_id: str) -> tuple[str, dict[str, i
     ).fetchall()
     stats['relation'] = len(rels)
     lines += [f'r|{row["relation_id"]}|{row["rel_type"]}|{row["src_id"]}|{row["dst_id"]}' for row in rels]
+    # 关系审核改变可检索范围。保留最近一次人工决定，使撤销后仍能追溯版本。
+    decisions = con.execute(
+        "SELECT r.relation_id, r.review_status, MAX(l.log_id) AS revision FROM relation r"
+        " JOIN review_log l ON l.entity_kind = 'relation' AND l.entity_id = r.relation_id"
+        " WHERE r.doc_id = ? GROUP BY r.relation_id ORDER BY r.relation_id", (doc_id,),
+    )
+    lines += [f'review|{r["relation_id"]}|{r["review_status"]}|{r["revision"]}' for r in decisions]
 
     digest = hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()
     return digest, stats
 
 
-def create_graph_version(con: sqlite3.Connection, doc_id: str) -> tuple[str, bool]:
+def create_graph_version(con: sqlite3.Connection, doc_id: str, *, commit: bool = True) -> tuple[str, bool]:
     """内容没变就复用已有版本，变了则递增 g-vN。返回 (版本号, 是否新建)。"""
     digest, stats = graph_digest(con, doc_id)
     existing = con.execute(
@@ -223,7 +230,8 @@ def create_graph_version(con: sqlite3.Connection, doc_id: str) -> tuple[str, boo
         ' ?,?,?,?,?,? FROM graph_version WHERE true ON CONFLICT(doc_id, digest) DO NOTHING RETURNING graph_version',
         (doc_id, digest, BUILDER_VERSION, parent, json.dumps(stats, ensure_ascii=False), now()),
     ).fetchone()
-    con.commit()
+    if commit:
+        con.commit()
     if row is None:
         return con.execute(
             'SELECT graph_version FROM graph_version WHERE doc_id = ? AND digest = ?', (doc_id, digest),
