@@ -4,8 +4,8 @@
 #app, .source-pane, .rail-chapter { overflow-wrap:anywhere }
 #notice { position:sticky; top:calc(var(--header-height) + 6px); z-index:8; margin-bottom:12px }
 .rail-chapter-meta { display:block }
-.runtime-note { margin-top:12px; font-size:12px; overflow-wrap:anywhere; color:var(--ink-muted) }
-.runtime-note.down { color:#a41e26 }
+.runtime-note { margin-top:12px; font-size:12px; overflow-wrap:anywhere; color:#b4c9e4 }
+.runtime-note.down { color:#ffb5ad }
 .modal-open { overflow:hidden }
 .source-pane { z-index:41; height:100dvh }
 /* 在网格展开过程中保持原文换行位置不变。 */
@@ -42,6 +42,15 @@
 .sample-line .chip { margin-right:6px }
 .sample-line .muted { font-weight:400; margin-top:5px }
 .method { border-top:1px solid var(--border-hairline); padding-top:13px; font-size:12px }
+.courses { margin-bottom:22px }
+.course-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:14px; margin-top:12px }
+.course { display:flex; flex-direction:column; gap:8px; padding:18px; background:#f8fbff; border:1px solid #cadcf2; border-radius:14px }
+.course:last-child { background:#f4fcf9; border-color:#bfded7; --primary:#16655e; --primary-hover:#0e514b }
+.course h3 { color:var(--primary) }
+.course p { color:#4c6076; font-size:14px; line-height:1.6; margin-bottom:8px }
+.course .row { margin-top:auto }
+.course .btn { padding:8px 12px; font-size:13px; min-height:38px }
+.course-grid .course:disabled {opacity:.6;cursor:progress}
 .record, .session { padding:16px 0; border-bottom:1px solid var(--border-hairline) }
 .record:last-child,.session:last-child { border:0; padding-bottom:0 }
 .record > div:first-child { flex:1 1 200px; min-width:0 }

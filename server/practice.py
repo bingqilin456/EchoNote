@@ -7,7 +7,7 @@ import re
 import sqlite3
 from uuid import uuid4
 
-from . import db, graph, repo, validate
+from . import course_samples, db, graph, repo, validate
 from .clean import CleanError
 from .learning_ai import PracticeAI
 from .normalize import normalize_text
@@ -178,6 +178,11 @@ def _make_prompt(objective: dict, position: int) -> dict:
         }
 
     sentence = statement.rstrip('。！？；.!?;')
+    key = objective['evidence']['sourceLocator'].get('cloze')
+    if key and key in sentence and not objective.get('edited'):
+        stem = course_samples.term_pattern(key).sub('【　　】', sentence)
+        return {'stem': f'请按原文填空：{stem}', 'hint': '回忆原笔记中的表达。',
+                'expected': key, 'rule': 'cloze'}
     split = re.search(r'[：:，,；;](?=[^：:，,；;]{5,}$)', sentence)
     if split:
         offset = split.end()
@@ -279,22 +284,25 @@ def resume(con: sqlite3.Connection, session_id: str) -> dict:
             'createdAt': session['created_at'], 'parentId': session['parent_id']}
 
 
-def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = None) -> dict:
+def generate(con: sqlite3.Connection, session_id: str, ai: PracticeAI | None = None, *, local_only: bool = False) -> dict:
     session = _session(con, session_id)
     objectives = json.loads(session['objectives_json'])
     questions = _questions(con, session_id)
     existing = {row['position'] for row in questions}
     missing = [obj for i, obj in enumerate(objectives, 1) if i not in existing]
-    if missing and (ai or not questions):
+    if missing and (ai or local_only or not questions):
         _check_objective_evidence(con, session['doc_id'], missing)
-        if ai:
+        if ai and not local_only:
             previous = _previous(con, session)
             drafts = ai.generate([
                 {**obj, 'previousStem': previous[obj['id']]['stem']} if obj['id'] in previous else obj
                 for obj in missing
             ])
         else:
-            drafts = {obj['id']: _make_prompt(obj, i) for i, obj in enumerate(objectives, 1)}
+            drafts = {obj['id']: _make_prompt(obj, i) for i, obj in enumerate(objectives, 1) if i not in existing}
+            if local_only:
+                for draft in drafts.values():
+                    draft['localOnly'] = True
         with con:
             con.execute('BEGIN IMMEDIATE')
             # 模型调用期间可能有另一个请求已补齐部分题目，保留先写入的题和作答。
@@ -320,11 +328,18 @@ def _public_questions(session: sqlite3.Row, questions: list[sqlite3.Row]) -> dic
     public = []
     for row in questions:
         prompt = json.loads(row['prompt_json'])
-        public.append({
-            'questionId': row['question_id'], 'objectiveId': prompt['objective']['id'],
-            'type': prompt['objective']['kind'], 'stem': prompt['stem'], 'hint': prompt['hint'],
+        objective = prompt['objective']
+        question = {
+            'questionId': row['question_id'], 'objectiveId': objective['id'],
+            'type': objective['kind'], 'stem': prompt['stem'], 'hint': prompt['hint'],
             'origin': prompt.get('origin', 'rules'),
-        })
+        }
+        relation = objective['evidence'].get('sourceLocator', {}).get('relationType')
+        if relation and not objective.get('edited'):
+            question['relationType'] = relation
+        if prompt.get('localOnly'):
+            question['localOnly'] = True
+        public.append(question)
     covered = {item['objectiveId'] for item in public}
     return {'sessionId': session['session_id'], 'graphVersion': session['graph_version'], 'questions': public,
             'objectiveIds': [obj['id'] for obj in objectives],
@@ -452,6 +467,8 @@ def submit(
         return json.loads(row['grade_json'])
     prompt = json.loads(row['prompt_json'])
     objective = prompt['objective']
+    if prompt.get('localOnly'):
+        ai = None
     result = {
         'questionId': question_id, 'propositionId': objective['id'], 'graphVersion': row['graph_version'],
         'skipped': skipped, 'usedHint': used_hint, 'verdict': 'unanswerable', 'supportStatus': 'uncertain',

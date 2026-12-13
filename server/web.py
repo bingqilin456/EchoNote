@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import clean, converters, db, graph, pipeline, practice, validate
+from . import clean, converters, course_samples, db, graph, pipeline, practice, validate
 from .learning_ai import PracticeAI
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,6 +42,7 @@ class ObjectiveEdit(BaseModel):
 
 class PracticeRequest(BaseModel):
     sessionId: str
+    localOnly: bool = False
 
 
 class AnswerRequest(BaseModel):
@@ -109,11 +110,14 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
                 raise HTTPException(422, str(exc)) from exc
             except clean.CleanError as exc:
                 raise HTTPException(503, 'AI 图谱抽取暂时不可用，请重新导入。') from exc
-        return {
+        result = {
             'docId': report['doc_id'], 'docName': report['title'],
             'graphVersion': report['graph_version'], 'unitCount': report['units'],
             'extractionMode': report['extraction_mode'],
         }
+        if kwargs.get('course_mode') == 'ai':
+            result['extractionReused'] = report['extraction_reused']
+        return result
 
     @app.post('/documents/import')
     def import_document(con: Annotated[sqlite3.Connection, Depends(connection)], file: Annotated[UploadFile, File()]):
@@ -136,10 +140,16 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
             relations_path=str(SAMPLE.with_suffix('.relations.json')),
         )
 
-    @app.post('/documents/import-learning')
-    def import_learning(con: Annotated[sqlite3.Connection, Depends(connection)]):
-        notes = SAMPLE.with_name('强化学习随堂笔记.md')
-        return build(con, notes, title=notes.stem, origin='内置课程样例')
+    @app.post('/documents/import-course/{course}')
+    def import_course(
+        course: Literal['java', 'probability'],
+        con: Annotated[sqlite3.Connection, Depends(connection)],
+        mode: course_samples.CourseMode = 'annotated',
+    ):
+        if mode == 'ai' and not ai:
+            raise HTTPException(409, '当前为本地规则模式，请打开预标注图谱。')
+        return build(con, SAMPLE.with_name(course + '.json'), course_mode=mode,
+                     origin='知识点与考点 · 课程节选', origin_path='')
 
     @app.get('/documents')
     def documents(con: Annotated[sqlite3.Connection, Depends(connection)], details: bool = False):
@@ -230,7 +240,7 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
 
     @app.post('/practice/generate')
     def generate(payload: PracticeRequest, con: Annotated[sqlite3.Connection, Depends(connection)]):
-        return practice.generate(con, payload.sessionId, ai)
+        return practice.generate(con, payload.sessionId, ai, local_only=payload.localOnly)
 
     @app.post('/questions/{question_id}/answer')
     def answer(question_id: str, payload: AnswerRequest, con: Annotated[sqlite3.Connection, Depends(connection)]):

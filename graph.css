@@ -36,10 +36,18 @@
 .g-scroll { overflow:auto; max-height:530px; background:radial-gradient(#dae4ef .95px,transparent 1px) 0 0/18px 18px,#f7fafd; border-block:1px solid var(--border); }
 .g-plot { position:relative; transform-origin:top left; }
 .g-plot button { position:absolute; transform:translate(-50%,-50%); }
-.g-plot .g-node { width:128px; padding:0 5px; height:41px; justify-content:center; border-radius:12px; box-shadow:0 2px 5px #13253f0a; font-size:14px; font-weight:600; }
+.g-plot .g-node { width:128px; padding:0 5px; height:54px; line-height:1.25; justify-content:center; border-radius:12px; box-shadow:0 2px 5px #13253f0a; font-size:14px; font-weight:600; }
 .g-plot .g-label { padding:4px 9px; border:none; font-size:12px; font-weight:600; box-shadow:0 0 0 1px #e3ebf3; }
 .g-shell .g-node { display:inline-flex; align-items:center; gap:7px; }
 .g-node span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.g-plot .g-node span {white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.g-types {display:flex;align-items:center;gap:7px;padding:0 15px 12px;flex-wrap:wrap}
+.g-types button {border-radius:20px;padding:5px 12px;font-size:13px;font-weight:600}
+.g-types [data-value="PART_OF"] {background:#e5f6f0;color:#156859;border-color:#b9dfd6}
+.g-types [data-value="CAUSES"] {background:#fff1da;color:#93460c;border-color:#f3d4ad}
+.g-types [data-value="CONTRASTS_WITH"] {background:#eef0ff;color:#45548f;border-color:#cfd5f6}
+.g-types [aria-pressed=true] {outline:2px solid currentColor;outline-offset:1px}
+.g-types small {margin-left:auto}
 .g-node i { width:8px; height:8px; border-radius:50%; background:#bcc9d7; flex:none; }
 .g-node.picked i { background:#398bf1; }
 .g-node.green i { background:#139e80; }

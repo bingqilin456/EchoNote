@@ -9,7 +9,7 @@ const state = {
   documents: [],
   sessions: [], filterDoc: '', historyLimit: 5,
   createdAt: '', parentId: null, allResults: false,
-  graphOpen: false,
+  graphOpen: false, extractionNote: '',
   locked: null,
   questions: [],
   missing: [],
@@ -47,6 +47,7 @@ const badge = (kind, value) => {
 };
 
 function locator(loc = {}) {
+  if (loc.course) return loc.heading_path.join(' / ') + ' · 第 ' + loc.line + ' 行';
   return [...(loc.heading_path || []), loc.page && '第 ' + loc.page + ' 页', loc.slide && '第 ' + loc.slide + ' 张',
     Number.isInteger(loc.para_index) && '材料块 ' + (loc.para_index + 1)].filter(Boolean).join(' · ') || '原文';
 }
@@ -60,6 +61,23 @@ function anchor(ev, text = '在原笔记中高亮') {
 function evidenceHtml(ev) {
   return `<blockquote class="evidence"><p>“${esc(ev.quote)}”</p><footer>${esc(locator(ev.sourceLocator))}</footer>
     ${anchor(ev)} <span class="defense-only mono">${esc(ev.evidenceId)} · [${ev.charSpan.join(', ')})</span></blockquote>`;
+}
+
+function coursePanel() {
+  const course = (id, title, description) => `<article class="course">
+      <h3>${title}</h3><p>${description}</p>
+      <div class="row">
+        ${primary('import-course', '查看预标注图谱', `data-id="${id}" aria-label="查看${title}预标注图谱"`)}
+        ${state.ai ? secondary('extract-course', 'AI 试抽 3 段', `data-id="${id}" aria-label="AI 试抽${title}的 3 段原文"`) : ''}
+      </div>
+    </article>`;
+  return `<section class="courses" aria-label="课程精选">
+    <div class="bar"><h2>课程精选</h2><span class="muted">${state.ai ?
+      'AI 试抽使用前三段原文和规则候选，不提供预标注答案。' : '本地预标注，确认关系后可检索关联概念。'}</span></div>
+    <div class="course-grid">
+      ${course('java', '面向对象程序设计（Java）', '10 章选摘 · 受检异常、方法重写、线程与集合')}
+      ${course('probability', '概率论与数理统计', '8 章选摘 · 独立与互斥、抽样分布、两类错误')}
+    </div></section>`;
 }
 
 function uploadPanel() {
@@ -78,11 +96,9 @@ function uploadPanel() {
       <p class="muted">支持 Markdown、TXT、DOCX、PPTX 和文本型 PDF · 单份最多 50 MB</p>
       ${primary('upload','选择本地文件')}
     </div>
-    <div class="sample-line"><div><span class="chip chip-primary">样例</span> 人工智能 · 强化学习
-      <p class="muted">学习率与折扣因子、探索与利用</p></div>${secondary('import-learning','导入强化学习笔记')}</div>
     <div class="sample-line"><div><span class="chip chip-primary">样例</span> 操作系统 · 第 3–4 章
       <p class="muted">进程、同步与死锁</p></div>${secondary('import-sample','导入操作系统样例')}</div>
-    <p class="muted method">${state.ai ? 'AI 已启用。导入时会将笔记正文和标题发送给配置的模型，判答时会发送题目、引文和回答。' : '当前使用本地规则建图、出题和判答，材料保存在本机。'}</p>
+    <p class="muted method">${state.ai ? 'AI 已启用。上传文件时会将笔记正文和标题发送给配置的模型，AI 判答时会发送题目、引文和回答。' : '当前使用本地规则建图、出题和判答，材料保存在本机。'}</p>
   </section>`;
 }
 
@@ -101,7 +117,7 @@ function documentList(docs) {
 function renderNotes() {
   return head('我的笔记','导入课程材料，阅读原文，或从已入库的笔记中选择复习范围。',
     state.documents.length ? secondary('show-upload',state.adding ? '收起导入' : '＋ 导入笔记') : '') +
-    (!state.documents.length || state.adding ? uploadPanel() : '') +
+    (!state.documents.length || state.adding ? coursePanel() + uploadPanel() : '') +
     (state.documents.length ? documentList(state.documents) : '');
 }
 
@@ -112,7 +128,8 @@ function startPage() {
     (open ? `<section class="sheet recent"><div><span class="chip chip-primary">继续上次练习</span>
       <h2>${esc(open.docName)}</h2><p class="muted">已完成 ${open.answered} / ${open.total} 题</p></div>
       ${primary('resume','继续练习',`data-id="${esc(open.sessionId)}"`)}</section>` : '') +
-    (docs.length ? documentList(docs.slice(0,3)) + `<div class="row foot">${secondary('notes','查看全部笔记') }${secondary('add','＋ 导入新笔记')}${secondary('import-learning','导入强化学习笔记')}</div>` : uploadPanel());
+    coursePanel() +
+    (docs.length ? documentList(docs.slice(0,3)) + `<div class="row foot">${secondary('notes','查看全部笔记') }${secondary('add','＋ 导入新笔记')}</div>` : uploadPanel());
 }
 
 function checksHtml(g) {
@@ -187,6 +204,7 @@ function fillGaps() {
   return `<div class="row">
     <span class="muted">还有 ${state.missing.length} 个重点待出题，已有作答会保留。</span>
     <button data-action="retry-missing">${state.questions.length ? '仅补出缺失题目' : '生成练习'}</button>
+    ${state.ai ? secondary('local-missing', '用本地规则补题') : ''}
   </div>`;
 }
 
@@ -237,7 +255,7 @@ function saveEdit() {
 
 function renderConfirm() {
   if (state.editor) return renderEditor();
-  if (!state.docId) return head('确认重点','先导入一份复习材料。') + uploadPanel();
+  if (!state.docId) return head('确认重点','先导入一份复习材料。') + coursePanel() + uploadPanel();
   if (state.graphOpen) return GraphView.html();
   const items = state.candidates;
   return head('确认这次要练的重点',state.docName,secondary('notes','更换笔记')) +
@@ -246,11 +264,13 @@ function renderConfirm() {
         <button class="tab-btn" data-action="open-graph">知识关系图</button></div>
       <div class="selection"><span>已选 <strong id="picked">${selected()}</strong> / ${items.length} 个</span>
         ${secondary('select-all', '全选')}${secondary('clear-all','清空')}
+        ${state.ai && items[0]?.evidence.sourceLocator.courseMode === 'annotated' ?
+          secondary('lock-local', '本地填空', selected() ? '' : 'disabled') : ''}
         ${primary('lock','确认重点并生成练习',selected() ? '' : 'disabled')}</div>
       <div class="prop-list">${!items.length ? '<p class="alert-inline alert-warn">没有通过原文校验的重点，请核对材料或导入其他笔记。</p>' : ''}
         ${items.map((c,i) => `<article class="prop-row" ${state.revisedId === c.id ? 'id="updated-focus"' : ''}>
           <div class="prop-row-head"><label class="prop-title"><input type="checkbox" id="pick-${i}" data-id="${esc(c.id)}" ${c.selected ? 'checked':''}>
-            重点 ${i+1} · ${kinds[c.kind]}</label><div class="row">
+            重点 ${i+1} · ${!c.edited && GraphView.kinds[c.evidence.sourceLocator.relationType] || kinds[c.kind]}</label><div class="row">
             ${c.edited ? '<span class="chip chip-neutral">已编辑</span>' : ''}${badge('review',c.reviewStatus)}</div></div>
           <label class="prop-statement" for="pick-${i}">${esc(c.label)}</label>
           <div class="prop-actions">${anchor(c.evidence,'定位原文')}${editButton(c)}</div>
@@ -264,17 +284,19 @@ function renderConfirm() {
 function renderPractice() {
   if (!state.sessionId || state.review) return startPage();
   const qs = state.questions, i = state.currentQ, q = qs[i];
+  const local = q?.origin === 'rules';
   const title = head(state.parentId ? '再练上轮薄弱点' : '不看笔记，测测自己真懂了没',
-    '用自己的话写下理解，交卷后对照批注和原笔记核对。',secondary('new','新建自测'));
+    local ? '本地规则按原文核对，无法识别的改写不计为答错。' : '用自己的话写下理解，交卷后对照批注和原笔记核对。',
+    secondary('new','新建自测'));
   if (!q) return title + `<section class="sheet">${fillGaps()}</section>`;
   const id = q.questionId, answered = Object.keys(state.grades).length;
   const done = answered === qs.length;
   const j = qs.findIndex((x,k) => k > i && !x.grade);
   const next = j < 0 ? qs.findIndex(x => !x.grade) : j;
-  const answer = `<p class="sealed-notice">提交后才会显示参考要点和原文出处。用自己的话回答就好，不必逐字背诵。</p>
+  const answer = `<p class="sealed-notice">提交后才会显示参考要点和原文出处。</p>
     <label class="answer-label" for="answerBox">写下你的理解</label>
     <textarea class="answer-textarea" id="answerBox" rows="4" aria-label="你的回答" maxlength="10000"
-      data-qid="${id}" placeholder="试着用自己的话解释一下……">${esc(state.drafts[id])}</textarea>
+      data-qid="${id}" placeholder="${local ? '填写答案……' : '试着用自己的话解释一下……'}">${esc(state.drafts[id])}</textarea>
     ${state.hints[id] ? `<p class="hint-box">${esc(state.hints[id])}</p>` : ''}
     <div class="answer-actions"><div class="row">
       ${q.hint && !state.hints[id] ? secondary('hint','给点思路提示',`data-id="${id}"`) : ''}
@@ -291,7 +313,7 @@ function renderPractice() {
     }).join('')}</nav>
     </section>${fillGaps()}
     <section class="sheet">
-      <div class="bar"><span class="chip chip-primary">第 ${i+1} 题 · ${kinds[q.type]}</span>
+      <div class="bar"><span class="chip chip-primary">第 ${i+1} 题 · ${GraphView.kinds[q.relationType] || kinds[q.type]}</span>
         <span class="muted">${q.origin === 'ai' ? 'AI 出题' : '本地规则出题'}</span></div>
       <h2 class="question-prompt">${esc(q.stem)}</h2>
       ${q.grade ? gradeHtml(q.grade,q.answer)+previousHtml(q) : answer}
@@ -534,6 +556,10 @@ async function openDocument(doc, graph = false) {
   if (state.docId !== doc.docId) {
     Object.assign(state,{sessionId:'',locked:null,questions:[],grades:{},missing:[],review:null,revisedId:''});
   }
+  state.extractionNote = '';
+  if (doc.extractionReused !== undefined) {
+    state.extractionNote = doc.extractionReused ? '复用已有抽取结果' : '本次 AI + 规则抽取';
+  }
   Object.assign(state,{docId:doc.docId,docName:doc.docName,candidates,step:'confirm',graphOpen:false,editor:null});
   history.replaceState(null,'', '?doc='+encodeURIComponent(doc.docId));
   if (graph) await GraphView.open(true);
@@ -607,7 +633,9 @@ async function runRequest(message, operation) {
 }
 
 function importMaterial(file, sample = 'import-sample') {
-  return runRequest('正在解析材料并建图…', async () => {
+  const course = sample.startsWith('import-course/');
+  const message = sample.endsWith('?mode=ai') ? '正在从三段原文抽取概念、重点和关系…' : '正在解析材料并建图…';
+  return runRequest(message, async () => {
     let doc;
     if (file) {
       const body = new FormData();
@@ -618,7 +646,7 @@ function importMaterial(file, sample = 'import-sample') {
     }
     await refreshLibrary();
     state.adding = false;
-    await openDocument(doc);
+    await openDocument(doc, course);
   });
 }
 
@@ -643,6 +671,7 @@ async function loadSession(id, mode = 'auto', focusId = '') {
     state.candidates = [];
     state.revisedId = '';
   }
+  state.extractionNote = '';
   state.editor = null;
   const grades = {}, drafts = {}, hints = {}, usedHint = {};
   for (const q of qs) {
@@ -669,25 +698,25 @@ async function loadSession(id, mode = 'auto', focusId = '') {
   history.replaceState(null,'', '?session=' + encodeURIComponent(id));
 }
 
-async function generateSession(id) {
+async function generateSession(id, localOnly = false) {
   await loadSession(id, 'practice');
-  await post('/practice/generate', {sessionId:id});
+  await post('/practice/generate', {sessionId:id, localOnly});
   await loadSession(id, 'practice');
   await refreshLibrary();
 }
 
-function confirmObjectives() {
+function confirmObjectives(localOnly = false) {
   const objectiveIds = state.candidates.filter(item => item.selected).map(item => item.id);
   return runRequest('正在确认重点并生成练习…', async () => {
     const locked = await post('/objectives/lock', {docId:state.docId, objectiveIds});
-    await generateSession(locked.sessionId);
+    await generateSession(locked.sessionId, localOnly);
   });
 }
 
-function retryMissing() {
+function retryMissing(localOnly = false) {
   return runRequest('正在补出缺失题目…', async () => {
     const current = state.questions[state.currentQ];
-    const data = await post('/practice/generate', {sessionId:state.sessionId});
+    const data = await post('/practice/generate', {sessionId:state.sessionId, localOnly});
     if (data.missingObjectiveIds.length === state.missing.length) {
       state.error = '这次没有新增通过复核的题目。已有作答已保留，可稍后再试。';
       return;
@@ -734,7 +763,7 @@ app.addEventListener('change', event => {
     importMaterial(input.files[0]);
   } else if (input.type === 'checkbox') {
     state.candidates.find(item => item.id === input.dataset.id).selected = input.checked;
-    app.querySelectorAll('[data-action="lock"]').forEach(b => b.disabled = !state.candidates.some(item => item.selected));
+    app.querySelectorAll('[data-action="lock"],[data-action="lock-local"]').forEach(b => b.disabled = !selected());
     if (state.graphOpen) GraphView.updateSelection();
     if ($('picked')) $('picked').textContent = selected();
     $('navBadgeConfirm').textContent = selected() + ' 个';
@@ -792,8 +821,9 @@ app.addEventListener('click', event => {
     case 'all-results': state.allResults = action === 'all-results'; render(); break;
     case 'retrain':
       runRequest('正在为薄弱点生成新一轮练习…', async () => {
+        const weak = state.questions.filter(q => state.review.retryObjectiveIds.includes(q.objectiveId));
         const locked = await post(`/sessions/${state.sessionId}/retry`, {});
-        await generateSession(locked.sessionId);
+        await generateSession(locked.sessionId, weak.every(q => q.localOnly));
       });
       break;
     case 'open-graph':
@@ -803,14 +833,17 @@ app.addEventListener('click', event => {
       });
       break;
     case 'close-graph': state.graphOpen = false; state.error = ''; render(); break;
-    case 'import-learning':
+    case 'import-course': importMaterial(null, 'import-course/' + id); break;
+    case 'extract-course': importMaterial(null, 'import-course/' + id + '?mode=ai'); break;
     case 'import-sample': importMaterial(null, action); break;
     case 'choose': case 'existing':
       closeDrawers();
       runRequest('正在打开笔记…', () => openDocument(state.documents.find(d => d.docId === id), action === 'existing'));
       break;
     case 'lock': confirmObjectives(); break;
+    case 'lock-local': confirmObjectives(true); break;
     case 'retry-missing': retryMissing(); break;
+    case 'local-missing': retryMissing(true); break;
     case 'hint':
       state.hints[id] = state.questions[state.currentQ].hint;
       state.usedHint[id] = true;

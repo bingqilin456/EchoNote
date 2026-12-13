@@ -63,6 +63,103 @@ class WebPracticeTest(unittest.TestCase):
         self.assertEqual(self.client.get('/runtime').json(), {'aiEnabled': True})
         self.assertFalse(provider.mock_calls)
 
+    def test_course_samples_support_three_reviewable_relations_and_offline_practice(self):
+        for course, chapters in [('java', 10), ('probability', 8)]:
+            with self.subTest(course=course):
+                url = '/documents/import-course/' + course
+                doc = self.post(url)
+                self.doc = doc['docId']
+                self.assertEqual(doc['extractionMode'], 'annotated')
+                graph = self.graph()
+                candidates = self.client.get(f'/documents/{self.doc}/candidates').json()
+                by_unit = {c['evidence']['unitId']: c for c in candidates}
+                self.assertEqual(len(by_unit), doc['unitCount'])
+                self.assertEqual(len(graph['edges']), doc['unitCount'])
+                picks = {}
+                paths = set()
+                for edge in graph['edges']:
+                    ev = edge['citation']
+                    loc = ev['sourceLocator']
+                    self.assertEqual(loc['course'], course)
+                    self.assertRegex(loc['line'], r'^\d+(-\d+)?$')
+                    chapter, filename = loc['heading_path']
+                    self.assertTrue(filename.endswith('.md'))
+                    paths.add(chapter)
+                    self.assertEqual(edge['review_status'], 'validated')
+                    self.assertEqual(ev['context'][slice(*ev['charSpan'])], ev['quote'])
+                    candidate = by_unit[ev['unitId']]
+                    self.assertEqual(candidate['label'], ev['quote'])
+                    picks.setdefault(edge['type'], candidate)
+                self.assertEqual(len(paths), chapters)
+                self.assertEqual(set(picks), {'PART_OF', 'CAUSES', 'CONTRASTS_WITH'})
+                first = graph['edges'][0]
+                self.assertFalse(self.search(nodeId=first['source'])['paths'])
+                version = self.decide(first)
+                self.assertEqual(self.post(url)['graphVersion'], version)
+                path, = self.search(nodeId=first['source'])['paths']
+                self.assertEqual(path['to'], first['target'])
+                session = self.lock(*(c['id'] for c in picks.values()))
+                questions = self.generate(session)
+                self.assertEqual({q['type'] for q in questions}, {'contrast', 'cause', 'boundary'})
+                self.assertEqual({q['relationType'] for q in questions}, set(picks))
+                for q, candidate in zip(questions, picks.values(), strict=True):
+                    answer = candidate['evidence']['sourceLocator']['cloze']
+                    self.assertNotIn(answer, q['stem'])
+                    grade = self.post(f"/questions/{q['questionId']}/answer", {'text': answer})
+                    self.assertEqual(grade['verdict'], 'correct')
+                review = self.client.get(f'/sessions/{session}/review').json()
+                self.assertEqual(review['coveredObjectives'], 3)
+
+    def test_course_local_practice_remains_local_after_reopening_with_ai(self):
+        provider = self.use_model()
+        self.doc = self.post('/documents/import-course/java')['docId']
+        candidates = self.client.get(f'/documents/{self.doc}/candidates').json()
+        item = next(c for c in candidates if 'LinkedList' in c['label'])
+        session = self.lock(item['id'])
+        q, = self.post('/practice/generate', {'sessionId': session, 'localOnly': True})['questions']
+        self.assertIn('ArrayList 和 LinkedList 都实现 【　　】', q['stem'])
+        self.assertEqual(q['stem'].count('【　　】'), 1)
+        self.assertEqual(self.generate(session), [q])
+        self.assertTrue(q['localOnly'])
+        grade = self.post(f"/questions/{q['questionId']}/answer", {'text': 'List'})
+        self.assertEqual((grade['origin'], grade['verdict']), ('rules', 'correct'))
+        sources = self.search(nodeId=self.search(q='List')['matches'][0])['sources']
+        source = next(s for s in sources if 'LinkedList' in s['context'])
+        self.assertEqual(source['charSpan'][0], source['context'].index('List，'))
+        provider.complete.assert_not_called()
+
+    def test_course_ai_trial_is_separate_and_reuses_only_model_extraction(self):
+        url = '/documents/import-course/java'
+        self.assertEqual(self.client.post(url + '?mode=ai').status_code, 409)
+        self.assertEqual(self.client.post('/documents/import-course/unknown').status_code, 422)
+        provider = self.use_model()
+        annotated = self.post(url)
+        provider.complete.assert_not_called()
+
+        def extract_graph(messages, **options):
+            units = json.loads(messages[1]['content'])['单元']
+            return json.dumps({'units': [
+                {'id': u['id'], 'concepts': [], 'propositions': [], 'relations': []} for u in units
+            ]})
+
+        provider.complete.side_effect = extract_graph
+        trial = self.post(url + '?mode=ai')
+        self.assertNotEqual(annotated['docId'], trial['docId'])
+        self.assertFalse(trial['extractionReused'])
+        self.assertEqual(trial['unitCount'], 3)
+        self.assertEqual(trial['extractionMode'], 'ai')
+        # 模型没有补充关系时，只保留通用规则能从这三段文字直接识别的边。
+        types = {edge['type'] for edge in self.graph(trial['docId'])['edges']}
+        self.assertEqual(types, {'PART_OF', 'CAUSES'})
+        sent = [item for call in provider.complete.call_args_list
+                for item in json.loads(call.args[0][1]['content'])['单元']]
+        self.assertEqual(len(sent), 3)
+        self.assertTrue(all(item['标题'] and 'cloze' not in item for item in sent))
+        self.assertFalse(next(item['已有关系'] for item in sent if '运行时异常' in item['原文']))
+        self.assertTrue(self.post(url + '?mode=ai')['extractionReused'])
+        self.assertEqual(provider.complete.call_count, 2)
+        self.assertEqual(self.post(url), annotated)
+
     def test_source_drawer_preserves_citation_offsets_and_document_scope(self):
         doc, = self.client.get('/documents?details=true').json()
         self.assertEqual(doc['docId'], self.doc)

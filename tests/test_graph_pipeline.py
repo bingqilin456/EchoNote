@@ -266,12 +266,24 @@ class TestPipelineEndToEnd(unittest.TestCase):
             '缓存失效是由于索引冲突导致查询失败。',
             '当请求过多时服务超时，任务无法完成，最终导致处理失败。',
             '阻塞态不会导致死锁。',
+            '增大窗口会减少请求次数，也可能增大内存占用。',
+            '增大 k 会提高计算成本。',
+            '重复提交会校验失败。',
+            '减少资源不会增加吞吐量。',
+            '增大窗口可能会减少请求次数。',
+            '学生会处理错误。',
+            '蓝色表示“可回收物”，属于生活垃圾。',
+            '程序抛出 IOError，属于受检错误。',
+            '“输入错误”不属于系统异常。',
             '进程是资源保护的基本单位；线程是调度的基本单位。',
         ]
         result = extract.extract(texts)
         self.assertEqual({(r.src_ref, r.rel_type, r.dst_ref) for r in result.relations}, {
             ('索引冲突', 'CAUSES', '缓存失效'), ('服务超时', 'CAUSES', '处理失败'),
             ('进程', 'CONTRASTS_WITH', '线程'),
+            ('增大窗口', 'CAUSES', '减少请求次数'), ('重复提交', 'CAUSES', '校验失败'),
+            ('增大 k', 'CAUSES', '提高计算成本'),
+            ('可回收物', 'PART_OF', '生活垃圾'), ('IOError', 'PART_OF', '受检错误'),
         })
         for rel in result.relations:
             self.assertEqual(texts[rel.unit_index][rel.start:rel.end], rel.quote)

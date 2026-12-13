@@ -8,7 +8,7 @@ import sqlite3
 import time
 from typing import Protocol
 
-from . import candidates, clean, converters, db, extract, repo, splitter, validate
+from . import candidates, clean, converters, course_samples, db, extract, repo, splitter, validate
 from .document import Document
 from .normalize import sha256_text
 
@@ -37,19 +37,27 @@ def ingest_and_build(
     relations_path: str | None = None,
     provider: clean.CleanProvider | None = None,
     graph_extractor: GraphExtractor | None = None,
+    course_mode: course_samples.CourseMode | None = None,
 ) -> dict[str, object]:
     path = pathlib.Path(source_path)
     started = time.perf_counter()
 
     # ---- S0 转换 + 清洗
-    document = _load_document(path, title)
+    annotations = []
+    if course_mode:
+        document, annotations = course_samples.load(path, course_mode)
+        title = document.title
+    else:
+        document = _load_document(path, title)
     document, clean_report = clean.clean_document(document, provider)
     known_doc_id = repo.find_doc_id(con, document.sha256)
     units = splitter.split_blocks(known_doc_id or db.short_id('doc', document.sha256), document.blocks)
     extraction_mode = 'ai' if graph_extractor else 'rules'
     extraction_reused = False
     input_digest = None
-    if graph_extractor:
+    if annotations:
+        extraction_mode = 'annotated'
+    elif graph_extractor:
         input_digest = sha256_text(json.dumps([
             graph_extractor.graph_extraction_key, [(u.unit_id, u.heading_path, u.content) for u in units],
         ], ensure_ascii=False))
@@ -58,7 +66,9 @@ def ingest_and_build(
             (known_doc_id, input_digest),
         ).fetchone() is not None
     extraction = None
-    if not extraction_reused:
+    if annotations:
+        extraction = course_samples.extract_notes(annotations, units)
+    elif not extraction_reused:
         extraction = extract.extract([unit.content for unit in units])
         if graph_extractor:
             extraction = graph_extractor.extract_graph(units, extraction)
