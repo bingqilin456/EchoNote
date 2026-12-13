@@ -78,6 +78,8 @@ function uploadPanel() {
       <p class="muted">支持 Markdown、TXT、DOCX、PPTX 和文本型 PDF · 单份最多 50 MB</p>
       ${primary('upload','选择本地文件')}
     </div>
+    <div class="sample-line"><div><span class="chip chip-primary">样例</span> 人工智能 · 强化学习
+      <p class="muted">学习率与折扣因子、探索与利用</p></div>${secondary('import-learning','导入强化学习笔记')}</div>
     <div class="sample-line"><div><span class="chip chip-primary">样例</span> 操作系统 · 第 3–4 章
       <p class="muted">进程、同步与死锁</p></div>${secondary('import-sample','导入操作系统样例')}</div>
     <p class="muted method">${state.ai ? 'AI 已启用。导入时会将笔记正文和标题发送给配置的模型，判答时会发送题目、引文和回答。' : '当前使用本地规则建图、出题和判答，材料保存在本机。'}</p>
@@ -110,7 +112,22 @@ function startPage() {
     (open ? `<section class="sheet recent"><div><span class="chip chip-primary">继续上次练习</span>
       <h2>${esc(open.docName)}</h2><p class="muted">已完成 ${open.answered} / ${open.total} 题</p></div>
       ${primary('resume','继续练习',`data-id="${esc(open.sessionId)}"`)}</section>` : '') +
-    (docs.length ? documentList(docs.slice(0,3)) + `<div class="row foot">${secondary('notes','查看全部笔记') }${secondary('add','＋ 导入新笔记')}</div>` : uploadPanel());
+    (docs.length ? documentList(docs.slice(0,3)) + `<div class="row foot">${secondary('notes','查看全部笔记') }${secondary('add','＋ 导入新笔记')}${secondary('import-learning','导入强化学习笔记')}</div>` : uploadPanel());
+}
+
+function checksHtml(g) {
+  if (!g.evidenceReviewed || !g.checks?.length) return '';
+  const labels = {hit:'已答到', partial:'不完整', miss:'未命中', given:'题干已给'};
+  const verbs = {CONTRASTS_WITH:'对比', PART_OF:'属于', CAUSES:'导致'};
+  return `<details class="checks"><summary>查看 AI 判答依据 · ${g.checks.length} 项</summary>
+    ${g.checks.map(c => `<div class="criterion">
+      <strong class="state ${c.status === 'hit' ? 'green' : c.status === 'given' ? 'gray' : 'amber'}">${labels[c.status]}</strong>
+      <div>${esc(c.point)}${c.quote ? `<small>你的原话：“${esc(c.quote)}”</small>` : ''}</div>
+    </div>`).join('')}
+    <p>原文位置已校验 · 同一模型另一次请求复核通过</p>
+    ${g.questionRelations?.length ? `<h4>出题时提供的图谱背景（不额外计分）</h4>
+      ${g.questionRelations.map(r => `<p>${esc(r.source)} · ${verbs[r.type]} · ${esc(r.target)}</p>`).join('')}` : ''}
+  </details>`;
 }
 
 function gradeHtml(g, answer) {
@@ -122,7 +139,8 @@ function gradeHtml(g, answer) {
     ${g.skipped ? '' : `<div class="verdict-detail-box"><div class="verdict-detail-label">我的回答</div>
       <p class="answer">${esc(answer)}</p></div>`}
     <p class="reason">${esc(g.reason)}</p>
-    ${g.referencePoints ? `<div class="ref-points-list"><strong>参考要点</strong><ul>${g.referencePoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+    ${checksHtml(g)}
+    ${g.referencePoints && !g.checks?.length ? `<div class="ref-points-list"><strong>参考要点</strong><ul>${g.referencePoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
     ${g.citations.map(evidenceHtml).join('')}
     <p class="defense-only mono">${esc(g.state)} · ${esc(g.graphVersion)} · ${esc(g.supportStatus)}</p>
   </div>`;
@@ -380,7 +398,9 @@ function render() {
   $('navBadgeReview').textContent = state.review?.retryObjectiveIds.length ?? '';
   const version = state.step === 'confirm' ? state.candidates[0]?.graphVersion : state.locked?.graphVersion;
   $('topbarProvenance').textContent = [currentDoc()?.sha256.slice(0,10), version].filter(Boolean).join(' · ');
-  $('runtimeNote').textContent = state.ai ? '已配置 AI · 原文校验和批注复核' : '本地规则模式 · 未配置 AI';
+  $('runtimeNote').textContent = state.modelFailed ? 'AI 请求失败 · 可重试或回看记录' :
+    state.ai ? 'AI 模式 · ' + state.model : '本地规则模式';
+  $('runtimeNote').classList.toggle('down', !!state.modelFailed);
   document.querySelectorAll('[data-view]').forEach(b => {
     b.classList.toggle('active',b.dataset.view === state.step);
     b.setAttribute('aria-current',b.dataset.view === state.step ? 'page' : 'false');
@@ -548,6 +568,10 @@ async function api(path, options = {}) {
     throw new Error('暂时无法连接本地服务，请检查服务后重试。');
   }
   const data = await response.json();
+  if (state.ai && options.method === 'POST') {
+    if (response.status === 503) state.modelFailed = true;
+    else if (response.ok && /\/import|\/generate|\/answer|\/edit/.test(path)) state.modelFailed = false;
+  }
   if (!response.ok) {
     const detail = Array.isArray(data.detail)
       ? data.detail.map(item => item.msg).join('，')
@@ -582,7 +606,7 @@ async function runRequest(message, operation) {
   }
 }
 
-function importMaterial(file) {
+function importMaterial(file, sample = 'import-sample') {
   return runRequest('正在解析材料并建图…', async () => {
     let doc;
     if (file) {
@@ -590,7 +614,7 @@ function importMaterial(file) {
       body.append('file', file);
       doc = await api('/documents/import', { method: 'POST', body });
     } else {
-      doc = await post('/documents/import-sample', {});
+      doc = await post('/documents/' + sample, {});
     }
     await refreshLibrary();
     state.adding = false;
@@ -779,7 +803,8 @@ app.addEventListener('click', event => {
       });
       break;
     case 'close-graph': state.graphOpen = false; state.error = ''; render(); break;
-    case 'import-sample': importMaterial(); break;
+    case 'import-learning':
+    case 'import-sample': importMaterial(null, action); break;
     case 'choose': case 'existing':
       closeDrawers();
       runRequest('正在打开笔记…', () => openDocument(state.documents.find(d => d.docId === id), action === 'existing'));
@@ -811,8 +836,9 @@ for (const type of ['dragover','dragleave','drop']) {
 
 runRequest('正在读取学习记录…', async () => {
   const params = new URLSearchParams(location.search);
-  const [runtime] = await Promise.all([api('/runtime'),refreshLibrary()]);
+  const [runtime] = await Promise.all([api('/runtime?details=true'),refreshLibrary()]);
   state.ai = runtime.aiEnabled;
+  state.model = runtime.model;
   const doc = state.documents.find(d => d.docId === params.get('doc'));
   if (params.has('session')) return loadSession(params.get('session'));
   if (doc) return openDocument(doc);

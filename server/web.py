@@ -88,7 +88,9 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
         return FileResponse(ROOT / 'workspace.js', media_type='text/javascript')
 
     @app.get('/runtime')
-    def runtime():
+    def runtime(details: bool = False):
+        if details and ai:
+            return {'aiEnabled': True, 'model': ai.provider.model}
         return {'aiEnabled': ai is not None}
 
     @app.get('/graph.js', include_in_schema=False)
@@ -133,6 +135,11 @@ def create_app(db_path: str | Path, *, ai: PracticeAI | None = None) -> FastAPI:
             con, SAMPLE, title='操作系统 第 3-4 章：进程同步与死锁', origin='内置课程样例',
             relations_path=str(SAMPLE.with_suffix('.relations.json')),
         )
+
+    @app.post('/documents/import-learning')
+    def import_learning(con: Annotated[sqlite3.Connection, Depends(connection)]):
+        notes = SAMPLE.with_name('强化学习随堂笔记.md')
+        return build(con, notes, title=notes.stem, origin='内置课程样例')
 
     @app.get('/documents')
     def documents(con: Annotated[sqlite3.Connection, Depends(connection)], details: bool = False):
