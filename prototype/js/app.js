@@ -2083,8 +2083,8 @@
         name: '管程',
         surface: '管程',
         unit_id: 'u11',
-        x: 702,
-        y: 112,
+        x: 758,
+        y: 114,
         group: '同步互斥',
         aliases: ['Monitor']
       });

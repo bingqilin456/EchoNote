@@ -1138,9 +1138,20 @@ body:not(.defense-mode) .defense-only {
 
 .graph-svg {
   width: 100%;
-  min-width: 720px;
-  height: 420px;
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 860 / 490;
   display: block;
+}
+
+.graph-svg g[tabindex="0"]:focus {
+  outline: none;
+}
+
+.graph-svg g[tabindex="0"]:focus-visible .graph-node-rect,
+.graph-svg g[tabindex="0"]:focus-visible .graph-edge-pill {
+  stroke: var(--evidence-strong);
+  stroke-width: 2.8;
 }
 
 .graph-mobile-hint {
@@ -1779,6 +1790,10 @@ body:not(.defense-mode) .defense-only {
   .graph-mobile-hint {
     display: block;
   }
+
+  .graph-svg {
+    min-width: 680px;
+  }
 }
 
 @media (max-width: 520px) {
@@ -1837,9 +1852,6 @@ body:not(.defense-mode) .defense-only {
     font-size: 1.2rem;
   }
 
-  .graph-svg {
-    height: 390px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
